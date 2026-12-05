@@ -810,7 +810,7 @@ struct ChatView: View {
                     }
                 }
             }
-            .onChange(of: inputText) { value in
+            .onChange(of: inputText) { (value: String) in
                 updateMentionPanel(value)
             }
             .onAppear {

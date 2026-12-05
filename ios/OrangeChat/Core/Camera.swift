@@ -112,9 +112,9 @@ private struct CameraImagePicker: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        private let parent: CameraPicker
+        private let parent: CameraImagePicker
 
-        init(parent: CameraPicker) {
+        init(parent: CameraImagePicker) {
             self.parent = parent
         }
 

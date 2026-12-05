@@ -378,7 +378,7 @@ struct ChatInfoView: View {
             detail.members[index].mutedUntil = mutedUntil
             groupDetail = detail
         }
-        .onReceive(NotificationCenter.default.publisher(for: .ocGroupMemberUpdated)) { notification in
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupMemberUpdated)) { (notification: Notification) in
             guard let gid = notification.userInfo?["groupId"] as? Int,
                   gid == groupId,
                   let member = notification.userInfo?["member"] as? GroupMember,
