@@ -64,7 +64,7 @@ struct NoticesView: View {
     }
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if loading && visibleNotices.isEmpty {
                 OCLoadingView()
                     .padding(.top, 100)

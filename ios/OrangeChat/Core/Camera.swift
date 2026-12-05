@@ -15,7 +15,7 @@ struct CameraPicker: View {
     @State private var requesting = false
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if status == .authorized {
                 CameraImagePicker(allowsEditing: allowsEditing, onImage: onImage)
                     .ignoresSafeArea()

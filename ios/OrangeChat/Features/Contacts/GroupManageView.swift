@@ -278,7 +278,7 @@ struct GroupManageView: View {
     }
 
     private func groupProfileSection(_ detail: GroupDetailResponse) -> some View {
-        Group {
+        SwiftUI.Group {
             if isOwner {
                 GroupUpgradeCard(
                     group: detail.group,

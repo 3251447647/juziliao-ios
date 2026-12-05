@@ -1190,7 +1190,7 @@ struct ChatInfoView: View {
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity)
 
-            Group {
+            SwiftUI.Group {
                 if member.user.effectiveVipLevel > 0 || member.user.isPretty {
                     OCMemberBadges(
                         vipLevel: member.user.effectiveVipLevel,
@@ -1834,7 +1834,6 @@ struct ChatInfoView: View {
     }
 }
 
-@MainActor
 /// 转让群主：搜索昵称/群昵称/橘子号选人，回调后由父视图二次确认。
 @MainActor
 private struct TransferOwnerSheet: View {
@@ -1978,7 +1977,7 @@ struct InviteMembersView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            SwiftUI.Group {
                 if candidates.isEmpty {
                     OCEmptyState(
                         icon: "person.badge.plus",

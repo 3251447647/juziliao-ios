@@ -183,7 +183,7 @@ struct ChatMessageRow: View {
             .padding(.horizontal, 5)
             .frame(height: 14)
             .background(
-                Group {
+                SwiftUI.Group {
                     if isOwner {
                         OCTheme.goldGradient
                     } else {
@@ -331,7 +331,7 @@ struct ChatMessageRow: View {
         .padding(.horizontal, 13)
         .padding(.vertical, 9)
         .background(
-            Group {
+            SwiftUI.Group {
                 if isMine {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(OCTheme.bubbleGradient)
@@ -708,7 +708,7 @@ struct ChatMessageRow: View {
                 replyQuote(reply, onGradient: false)
                     .frame(maxWidth: 176, alignment: .leading)
             }
-            Group {
+            SwiftUI.Group {
                 if ChatCardStyle.isCall(card) {
                     callCardContent(card)
                 } else {
@@ -1294,7 +1294,7 @@ struct ChatMessageRow: View {
         .frame(width: width)
         .frame(minHeight: 40)
         .background(
-            Group {
+            SwiftUI.Group {
                 if isMine {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(OCTheme.bubbleGradient)

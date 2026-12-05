@@ -49,7 +49,7 @@ struct ChatSearchView: View {
         VStack(spacing: 0) {
             searchBar
 
-            Group {
+            SwiftUI.Group {
                 if keyword.isEmpty {
                     OCEmptyState(
                         icon: "magnifyingglass",

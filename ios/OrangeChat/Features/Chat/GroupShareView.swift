@@ -32,7 +32,7 @@ struct GroupShareView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            SwiftUI.Group {
                 if app.friends.isEmpty {
                     OCEmptyState(
                         icon: "person.badge.plus",

@@ -535,8 +535,8 @@ struct EditProfileView: View {
                                         .frame(width: 102, height: 48)
                                         .background(
                                             sendingEmailCode || emailCountdown > 0
-                                                ? OCTheme.fieldBackground
-                                                : OCTheme.gradient
+                                                ? AnyShapeStyle(OCTheme.fieldBackground)
+                                                : AnyShapeStyle(OCTheme.gradient)
                                         )
                                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 }

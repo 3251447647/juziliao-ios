@@ -365,7 +365,7 @@ struct ConversationListView: View {
     }
 
     private var stateRow: some View {
-        Group {
+        SwiftUI.Group {
             if app.conversationLoading {
                 OCLoadingView()
                     .padding(.top, 70)

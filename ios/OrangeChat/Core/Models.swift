@@ -1467,8 +1467,8 @@ struct GroupRegionCount: Codable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case name
-        case region
         case count
+        case region
     }
 
     init(name: String, count: Int) {

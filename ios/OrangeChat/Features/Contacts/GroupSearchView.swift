@@ -40,7 +40,7 @@ struct GroupSearchView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
 
-            Group {
+            SwiftUI.Group {
                 if searching && results.isEmpty {
                     OCLoadingView()
                         .padding(.top, 80)

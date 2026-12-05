@@ -183,7 +183,7 @@ struct ImageViewer: View {
             } else {
                 TabView(selection: $index) {
                     ForEach(item.sources.indices, id: \.self) { page in
-                        Group {
+                        SwiftUI.Group {
                             if item.sources[page].isVideo {
                                 ViewerVideoPage(source: item.sources[page])
                             } else {

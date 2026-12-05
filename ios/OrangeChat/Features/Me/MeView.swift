@@ -328,7 +328,7 @@ struct MeView: View {
 
     @ViewBuilder
     private var membershipCard: some View {
-        Group {
+        SwiftUI.Group {
             if vipLevel > 0 {
                 activeMembershipCard
             } else {
@@ -1215,7 +1215,7 @@ private struct MeAppearModifier: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func meAppear(_ appeared: Bool, index: Int, reduceMotion: Bool) -> some View {
         modifier(MeAppearModifier(appeared: appeared, index: index, reduceMotion: reduceMotion))
     }

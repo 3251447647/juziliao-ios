@@ -106,7 +106,7 @@ final class SessionStore {
            let restored = Keychain.get(accountTokenPrefix + "\(activeUserId)"),
            !restored.isEmpty {
             token = restored
-            Keychain.set(restored, forKey: tokenKey)
+            Keychain.set(restored, for: tokenKey)
         }
         if cachedUser == nil, activeUserId > 0 {
             cachedUser = loadCachedUser(userId: activeUserId)
@@ -128,7 +128,7 @@ final class SessionStore {
            !account.token.isEmpty,
            currentToken != account.token {
             token = account.token
-            Keychain.set(account.token, forKey: tokenKey)
+            Keychain.set(account.token, for: tokenKey)
         }
         // 老版本只有单账号 token/用户快照：升级后自动补进账号列表。
         if let user = cachedUser,

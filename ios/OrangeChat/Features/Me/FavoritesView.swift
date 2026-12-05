@@ -12,7 +12,7 @@ struct FavoritesView: View {
     @State private var errorText: String?
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if loading && favorites.isEmpty {
                 OCLoadingView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

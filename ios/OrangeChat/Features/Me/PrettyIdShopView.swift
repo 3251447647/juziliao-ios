@@ -281,7 +281,7 @@ struct PrettyIdShopView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 38)
             .background(
-                Group {
+                SwiftUI.Group {
                     if selected {
                         if value == "group" {
                             OCTheme.prettyGradient
@@ -564,7 +564,7 @@ struct PrettyIdShopView: View {
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         .background(
-                            Group {
+                            SwiftUI.Group {
                                 if owned {
                                     OCTheme.prettyRowFill
                                 } else {

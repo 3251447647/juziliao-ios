@@ -43,7 +43,7 @@ struct FriendCardShareView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            SwiftUI.Group {
                 if selectableFriends.isEmpty {
                     OCEmptyState(
                         icon: "person.badge.plus",

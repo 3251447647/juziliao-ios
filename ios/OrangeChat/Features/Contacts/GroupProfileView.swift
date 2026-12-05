@@ -293,7 +293,7 @@ struct GroupProfileView: View {
     private func memberStatsCard(_ detail: GroupDetailResponse) -> some View {
         let stats = detail.group.memberStats
         let shape = RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous)
-        return Group {
+        return SwiftUI.Group {
             if membersHiddenForMe {
                 HStack(spacing: 8) {
                     Image(systemName: "eye.slash")
@@ -537,7 +537,7 @@ struct GroupProfileView: View {
         .frame(maxWidth: .infinity)
         .frame(height: 42)
         .background(
-            Group {
+            SwiftUI.Group {
                 if filled {
                     OCTheme.gradient
                 } else {

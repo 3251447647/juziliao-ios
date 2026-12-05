@@ -590,7 +590,7 @@ struct OCRemoteImage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if let image {
                 let size = fittedSize(image)
                 Image(uiImage: image)
@@ -761,7 +761,7 @@ struct OCInputField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Group {
+            SwiftUI.Group {
                 if secure && !revealed {
                     SecureField(placeholder, text: $text)
                 } else {
@@ -1230,7 +1230,7 @@ struct OCBadge: View {
     private var isVisible: Bool { muted || count > 0 }
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if muted {
                 Circle()
                     .fill(OCTheme.danger)

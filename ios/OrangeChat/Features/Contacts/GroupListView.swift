@@ -14,7 +14,7 @@ struct GroupListView: View {
     }
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if groups.isEmpty {
                 ScrollView {
                     searchEntry

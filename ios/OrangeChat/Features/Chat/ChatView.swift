@@ -47,7 +47,8 @@ private enum ChatEmojiTab: String, CaseIterable, Identifiable {
 /// 判断这一行上方是否需要插入时间分隔。
 /// 条件与 Android 端保持一致：距上一条超过 5 分钟，或与上一条不是同一天（跨天必须显示）。
 private func timeDivider(for row: ChatDisplayRow) -> String? {
-    guard let ts = row.message.createdAt, ts > 0 else { return nil }
+    let ts = row.message.createdAt
+    guard ts > 0 else { return nil }
     if let prev = row.previous?.createdAt, prev > 0 {
         let gap = ts - prev
         if gap > 0 && gap <= 5 * 60 * 1000 {
@@ -1346,7 +1347,7 @@ struct ChatView: View {
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(.white)
                             .padding(.horizontal, 5)
-                            .frame(minWidth: 18, height: 18)
+                            .frame(minWidth: 18, minHeight: 18)
                             .background(OCTheme.danger)
                             .clipShape(Capsule())
                             .offset(x: 7, y: -7)
