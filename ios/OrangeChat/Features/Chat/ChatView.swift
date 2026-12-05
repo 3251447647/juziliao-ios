@@ -629,6 +629,10 @@ struct ChatView: View {
     }
 
     var body: some View {
+        chatSheets
+    }
+
+    private var chatBase: some View {
         messageList
             .simultaneousGesture(
                 DragGesture(minimumDistance: 20)
@@ -683,6 +687,10 @@ struct ChatView: View {
                 }
             }
             .toolbar(.hidden, for: .tabBar)
+    }
+
+    private var chatNavigation: some View {
+        chatBase
             .navigationDestination(isPresented: $showLookupUser) {
                 if let lookupUserId {
                     UserProfileView(userId: lookupUserId, groupId: profileGroupId)
@@ -780,6 +788,10 @@ struct ChatView: View {
                     unknownNumber = nil
                 }
             }
+    }
+
+    private var chatChrome: some View {
+        chatNavigation
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     meetingLiveBar
@@ -802,7 +814,11 @@ struct ChatView: View {
             .overlay {
                 messageActionOverlay
             }
-            .onChange(of: inputFocused) { focused in
+    }
+
+    private var chatLifecycle: some View {
+        chatChrome
+            .onChange(of: inputFocused) { (focused: Bool) in
                 if focused {
                     nearBottomBeforeFocus = isNearBottom
                     if isNearBottom {
@@ -836,7 +852,11 @@ struct ChatView: View {
                 }
                 VoicePlayer.shared.stop()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocNewMessage)) { notification in
+    }
+
+    private var chatRealtime: some View {
+        chatLifecycle
+            .onReceive(NotificationCenter.default.publisher(for: .ocNewMessage)) { (notification: Notification) in
                 guard let message = notification.userInfo?["message"] as? Message,
                       message.conversationId == conversation.id else { return }
                 let isMeetingNotice = message.type == "system"
@@ -850,19 +870,19 @@ struct ChatView: View {
                     }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocConversationRemoved)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocConversationRemoved)) { (notification: Notification) in
                 guard let id = notification.userInfo?["conversationId"] as? Int,
                       id == conversation.id else { return }
                 dismiss()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocReconnected)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .ocReconnected)) { (_: Notification) in
                 Task {
                     await refreshLatest()
                     await loadPins()
                     await loadGroupMembers()
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupChanged)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocGroupChanged)) { (notification: Notification) in
                 guard isGroup else { return }
                 if let group = notification.userInfo?["group"] as? Group,
                    group.id == current.groupId {
@@ -889,7 +909,7 @@ struct ChatView: View {
                     Task { await loadGroupMembers() }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupMemberUpdated)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocGroupMemberUpdated)) { (notification: Notification) in
                 guard isGroup,
                       let gid = notification.userInfo?["groupId"] as? Int,
                       gid == current.groupId,
@@ -900,7 +920,7 @@ struct ChatView: View {
                 }
                 Task { await loadGroupMembers() }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocMessageUpdated)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocMessageUpdated)) { (notification: Notification) in
                 guard let id = notification.userInfo?["conversationId"] as? Int,
                       id == conversation.id,
                       let message = notification.userInfo?["message"] as? Message else { return }
@@ -910,17 +930,21 @@ struct ChatView: View {
                     saveMessages()
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocMessageRecalled)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocMessageRecalled)) { (notification: Notification) in
                 guard let id = notification.userInfo?["conversationId"] as? Int,
                       id == conversation.id else { return }
                 handleRecalled(notification.userInfo)
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocMessagePinned)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocMessagePinned)) { (notification: Notification) in
                 guard let id = notification.userInfo?["conversationId"] as? Int,
                       id == conversation.id else { return }
                 Task { await loadPins() }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocJumpToChatMessage)) { notification in
+    }
+
+    private var chatRealtimeMore: some View {
+        chatRealtime
+            .onReceive(NotificationCenter.default.publisher(for: .ocJumpToChatMessage)) { (notification: Notification) in
                 guard let id = notification.userInfo?["conversationId"] as? Int,
                       id == conversation.id else { return }
                 let serverId = notification.userInfo?["messageId"] as? Int ?? 0
@@ -937,13 +961,13 @@ struct ChatView: View {
                     }
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocCallFinished)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocCallFinished)) { (notification: Notification) in
                 // 通话结束后服务端会落一条通话系统消息，刷新当前会话消息与列表。
                 guard let id = notification.userInfo?["conversationId"] as? Int,
                       id == conversation.id else { return }
                 Task { await refreshLatest() }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupCallStarted)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocGroupCallStarted)) { (notification: Notification) in
                 guard isGroup,
                       let gid = notification.userInfo?["groupId"] as? Int,
                       gid == current.groupId else { return }
@@ -953,7 +977,7 @@ struct ChatView: View {
                     await loadGroupMembers()
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupSessionEnded)) { notification in
+            .onReceive(NotificationCenter.default.publisher(for: .ocGroupSessionEnded)) { (notification: Notification) in
                 guard isGroup,
                       let gid = notification.userInfo?["groupId"] as? Int,
                       gid == current.groupId else { return }
@@ -963,12 +987,16 @@ struct ChatView: View {
                     await loadGroupMembers()
                 }
             }
+    }
+
+    private var chatSheets: some View {
+        chatRealtimeMore
             .photosPicker(
                 isPresented: $showPhotoPicker,
                 selection: $photoItem,
                 matching: .any(of: [.images, .videos])
             )
-            .onChange(of: photoItem) { newValue in
+            .onChange(of: photoItem) { (newValue: PhotosPickerItem?) in
                 guard let newValue else { return }
                 Task { @MainActor in
                     defer { photoItem = nil }
@@ -998,7 +1026,7 @@ struct ChatView: View {
             .fullScreenCover(item: $viewerItem) { item in
                 ImageViewer(item: item)
             }
-            .onChange(of: viewerItem == nil) { isClosed in
+            .onChange(of: viewerItem == nil) { (isClosed: Bool) in
                 guard isClosed else { return }
                 handleViewerDismissed()
             }

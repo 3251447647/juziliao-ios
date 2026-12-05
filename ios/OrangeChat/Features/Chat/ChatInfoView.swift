@@ -165,6 +165,10 @@ struct ChatInfoView: View {
     }
 
     var body: some View {
+        infoSheets
+    }
+
+    private var infoBase: some View {
         ScrollView {
             VStack(spacing: 14) {
                 if current.isGroup && groupBanned {
@@ -192,11 +196,15 @@ struct ChatInfoView: View {
                 .ignoresSafeArea()
         )
         .ocNavigationTitle(current.isGroup ? "聊天信息" : "聊天详情")
-        .onChange(of: editGroupNickname) { value in
+        .onChange(of: editGroupNickname) { (value: String) in
             if value.count > 20 {
                 editGroupNickname = String(value.prefix(20))
             }
         }
+    }
+
+    private var infoChrome: some View {
+        infoBase
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 if current.isGroup && !groupBanned {
@@ -226,7 +234,7 @@ struct ChatInfoView: View {
         .refreshable {
             await load()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .ocJumpToChatMessage)) { notification in
+        .onReceive(NotificationCenter.default.publisher(for: .ocJumpToChatMessage)) { (notification: Notification) in
             guard let id = notification.userInfo?["conversationId"] as? Int,
                   id == current.id else { return }
             // 搜索页先自行退场，这里再退回聊天页定位消息。
@@ -235,6 +243,10 @@ struct ChatInfoView: View {
                 dismiss()
             }
         }
+    }
+
+    private var infoAlerts: some View {
+        infoChrome
         .alert("修改群名称", isPresented: $showNameAlert) {
             TextField("群名称", text: $editName)
             Button("取消", role: .cancel) {}
@@ -306,6 +318,10 @@ struct ChatInfoView: View {
         } message: {
             Text("解除后将不再拦截对方消息，好友关系不会自动恢复。")
         }
+    }
+
+    private var infoSheets: some View {
+        infoAlerts
         .sheet(isPresented: $showNoticeEditor) {
             noticeEditor
         }
@@ -345,7 +361,7 @@ struct ChatInfoView: View {
                 }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .ocGroupChanged)) { notification in
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupChanged)) { (notification: Notification) in
             guard current.isGroup else { return }
             if let group = notification.userInfo?["group"] as? Group, group.id == groupId {
                 let previousHidden = membersHidden
@@ -357,16 +373,16 @@ struct ChatInfoView: View {
                 Task { await load() }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .ocConversationRemoved)) { notification in
+        .onReceive(NotificationCenter.default.publisher(for: .ocConversationRemoved)) { (notification: Notification) in
             guard let id = notification.userInfo?["conversationId"] as? Int,
                   id == current.id else { return }
             dismiss()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .ocGroupJoinRequestsChanged)) { notification in
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupJoinRequestsChanged)) { (notification: Notification) in
             guard let gid = notification.userInfo?["groupId"] as? Int, gid == groupId else { return }
             Task { await loadJoinRequests(groupId: gid) }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .ocGroupMemberMuted)) { notification in
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupMemberMuted)) { (notification: Notification) in
             guard let gid = notification.userInfo?["groupId"] as? Int,
                   gid == groupId,
                   let uid = notification.userInfo?["userId"] as? Int,
