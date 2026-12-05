@@ -1,0 +1,93 @@
+import SwiftUI
+import Foundation
+import UIKit
+import Darwin
+
+@main
+@MainActor
+struct OrangeChatApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var app = AppState.shared
+    @AppStorage(ThemeMode.storageKey) private var themeModeRaw = ThemeMode.system.rawValue
+    @AppStorage("privacyAgreedV1") private var privacyAgreed = false
+
+    init() {
+        Endpoints.configureURLCache()
+        LocalNotifier.shared.configure()
+        Self.configureAppearance()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(app)
+                .preferredColorScheme(ThemeMode.resolve(themeModeRaw).colorScheme)
+                .task {
+                    await app.bootstrap()
+                }
+                .overlay {
+                    // 首次启动合规指引：未登录且未同意时挡住登录入口。
+                    if !privacyAgreed && !app.bootstrapping && app.me == nil {
+                        PrivacyConsentView(
+                            onAgree: {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    privacyAgreed = true
+                                }
+                            },
+                            onExit: {
+                                // 不同意隐私指引则退出应用：审核要求未同意前不得使用，
+                                // 这里沿用业界常见的 exit(0) 处理，不继续加载任何账号数据。
+                                exit(0)
+                            }
+                        )
+                        .transition(.opacity)
+                        .zIndex(100)
+                    }
+                }
+        }
+    }
+
+    private static func dynamicUIColor(light: UInt, dark: UInt) -> UIColor {
+        UIColor { trait in
+            trait.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light)
+        }
+    }
+
+    private static func configureAppearance() {
+        let normalColor = dynamicUIColor(light: 0x8C8C92, dark: 0xA0A0AA)
+        let selectedColor = UIColor(hex: 0xFF8A1E)
+        let barBackground = dynamicUIColor(light: 0xFFFFFF, dark: 0x1C1C21)
+        let barSeparator = dynamicUIColor(light: 0xEFEFF2, dark: 0x2C2C33)
+        let titleColor = dynamicUIColor(light: 0x17171A, dark: 0xF2F2F5)
+        let normalAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: normalColor]
+        let selectedAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: selectedColor]
+
+        let tabAppearance = UITabBarAppearance()
+        tabAppearance.configureWithOpaqueBackground()
+        tabAppearance.backgroundColor = barBackground
+        tabAppearance.shadowColor = barSeparator
+        let layouts = [
+            tabAppearance.stackedLayoutAppearance,
+            tabAppearance.inlineLayoutAppearance,
+            tabAppearance.compactInlineLayoutAppearance
+        ]
+        for layout in layouts {
+            layout.normal.iconColor = normalColor
+            layout.normal.titleTextAttributes = normalAttributes
+            layout.selected.iconColor = selectedColor
+            layout.selected.titleTextAttributes = selectedAttributes
+        }
+        UITabBar.appearance().standardAppearance = tabAppearance
+        UITabBar.appearance().scrollEdgeAppearance = tabAppearance
+
+        let navigationAppearance = UINavigationBarAppearance()
+        navigationAppearance.configureWithOpaqueBackground()
+        navigationAppearance.backgroundColor = barBackground
+        navigationAppearance.shadowColor = barSeparator
+        navigationAppearance.titleTextAttributes = [.foregroundColor: titleColor]
+        UINavigationBar.appearance().standardAppearance = navigationAppearance
+        UINavigationBar.appearance().scrollEdgeAppearance = navigationAppearance
+        UINavigationBar.appearance().compactAppearance = navigationAppearance
+        UINavigationBar.appearance().tintColor = selectedColor
+    }
+}
