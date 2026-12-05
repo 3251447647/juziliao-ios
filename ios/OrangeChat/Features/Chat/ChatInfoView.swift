@@ -546,7 +546,7 @@ struct ChatInfoView: View {
         GroupManageView(groupId: detail.group.id, groupName: detail.group.name)
     }
 
-    private var groupHeader(_ detail: GroupDetailResponse) -> some View {
+    private func groupHeader(_ detail: GroupDetailResponse) -> some View {
         HStack(spacing: 14) {
             NavigationLink(destination: GroupProfileView(groupId: detail.group.id)) {
                 HStack(spacing: 14) {
