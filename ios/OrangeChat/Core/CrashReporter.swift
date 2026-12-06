@@ -167,7 +167,8 @@ final class CrashReporter {
         mark(key)
     }
 
-    /// 记录崩溃前的操作轨迹：内存里保留最近 8 条，同时把最后一条同步到信号可读缓冲。
+    /// 记录崩溃前的操作轨迹：只写内存 + C 缓冲，不做任何磁盘 IO。
+    /// （早期版本在这里同步写文件，渲染路径调用时会拖慢主线程，已移除）
     static func mark(_ breadcrumb: String) {
         let text = String(breadcrumb.prefix(240))
         shared.record(text)
@@ -183,7 +184,6 @@ final class CrashReporter {
         CrashReporter.stateLock.unlock()
         CrashReporter.storeSignalBreadcrumb(text)
         ocCrashRecentBreadcrumbText = recent
-        try? text.write(to: CrashReporter.fileURL(CrashReporter.lastBreadcrumbFileName), atomically: true, encoding: .utf8)
     }
 
     private static func storeSignalBreadcrumb(_ text: String) {

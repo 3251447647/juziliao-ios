@@ -76,15 +76,6 @@ private struct ChatContentBottomKey: PreferenceKey {
     }
 }
 
-/// 悬浮工具栏的行坐标：长按时按消息定位在气泡上方/下方。
-private struct ChatRowFrameKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
-
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue()) { _, new in new }
-    }
-}
-
 private enum ChatMessageAction: String, CaseIterable, Identifiable {
     case copy
     case forward
@@ -248,8 +239,6 @@ struct ChatView: View {
 
     // 悬浮消息工具栏 / 键盘滚底
     @State private var actionTarget: ChatMessage?
-    @State private var actionAnchor: CGRect = .zero
-    @State private var rowFrames: [String: CGRect] = [:]
     @State private var didAppearOnce = false
     @State private var nearBottomBeforeFocus = true
     @State private var showGroupNotice = false
@@ -504,18 +493,7 @@ struct ChatView: View {
         inputFocused = false
         showEmoji = false
         showPlus = false
-        actionAnchor = rowFrames[message.localId] ?? .zero
-        withAnimation(.easeOut(duration: 0.14)) {
-            actionTarget = message
-        }
-        // 键盘收起会改变可视区域，稍后按最新行坐标重新定位工具栏。
-        let targetId = message.localId
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
-            guard actionTarget?.localId == targetId,
-                  let frame = rowFrames[targetId],
-                  frame.height > 0 else { return }
-            actionAnchor = frame
-        }
+        actionTarget = message
     }
 
     private func closeActions() {
@@ -668,7 +646,6 @@ struct ChatView: View {
     }
 
     private var chatBase: some View {
-        let _ = CrashReporter.markOnce("chatBase")
         return messageList
             .simultaneousGesture(
                 DragGesture(minimumDistance: 20)
@@ -726,7 +703,6 @@ struct ChatView: View {
     }
 
     private var chatNavigation: some View {
-        let _ = CrashReporter.markOnce("chatNavigation")
         return chatBase
             .navigationDestination(isPresented: $showLookupUser) {
                 if let lookupUserId {
@@ -828,7 +804,6 @@ struct ChatView: View {
     }
 
     private var chatChrome: some View {
-        let _ = CrashReporter.markOnce("chatChrome")
         // 用普通 VStack 组合代替 safeAreaInset：
         // safeAreaInset + TextField + NavigationStack 在 iOS 26 上会触发布局循环，
         // 表现为点进会话后主线程被反复布局拖死、最终被系统杀掉。
@@ -854,7 +829,6 @@ struct ChatView: View {
     }
 
     private var chatLifecycle: some View {
-        let _ = CrashReporter.markOnce("chatLifecycle")
         return chatChrome
             .onChange(of: inputFocused) { (focused: Bool) in
                 if focused {
@@ -905,7 +879,6 @@ struct ChatView: View {
     }
 
     private var chatRealtime: some View {
-        let _ = CrashReporter.markOnce("chatRealtime")
         return chatLifecycle
             .onReceive(NotificationCenter.default.publisher(for: .ocNewMessage)) { (notification: Notification) in
                 guard let message = notification.userInfo?["message"] as? Message,
@@ -1006,7 +979,6 @@ struct ChatView: View {
     }
 
     private var chatRealtimeMore: some View {
-        let _ = CrashReporter.markOnce("chatRealtimeMore")
         return chatRealtime
             .onReceive(NotificationCenter.default.publisher(for: .ocJumpToChatMessage)) { (notification: Notification) in
                 guard let id = notification.userInfo?["conversationId"] as? Int,
@@ -1062,7 +1034,10 @@ struct ChatView: View {
     }
 
     private var chatSheets: some View {
-        let _ = CrashReporter.markOnce("chatSheets")
+        AnyView(chatSheetsBody)
+    }
+
+    private var chatSheetsBody: some View {
         return chatRealtimeMore
             .photosPicker(
                 isPresented: $showPhotoPicker,
@@ -1163,47 +1138,8 @@ struct ChatView: View {
                 let barSize = ChatFloatingActionBar.layoutSize(for: items.count)
                 let barWidth = min(geo.size.width - 16, barSize.width)
                 let barHeight = barSize.height
-                let origin = geo.frame(in: .global).origin
-                let anchor = CGRect(
-                    x: actionAnchor.minX - origin.x,
-                    y: actionAnchor.minY - origin.y,
-                    width: actionAnchor.width,
-                    height: actionAnchor.height
-                )
-                let hasAnchor = actionAnchor.width > 0 && actionAnchor.height > 0
-                let gap: CGFloat = 10
-                let pointerWidth: CGFloat = 14
-                let pointerHeight: CGFloat = 8
-                let spaceAbove = anchor.minY - gap - 4
-                let spaceBelow = geo.size.height - anchor.maxY - gap - 8
-                let fitsAbove = spaceAbove >= barHeight
-                let fitsBelow = spaceBelow >= barHeight
-                let showAbove = hasAnchor
-                    ? (fitsAbove || (!fitsBelow && anchor.minY > geo.size.height - anchor.maxY))
-                    : true
-                let rawY = hasAnchor
-                    ? (showAbove ? anchor.minY - gap - barHeight / 2 : anchor.maxY + gap + barHeight / 2)
-                    : barHeight / 2 + 20
-                let rawX = hasAnchor ? anchor.midX : geo.size.width / 2
-                let minCenterX = barWidth / 2 + 8
-                let maxCenterX = max(minCenterX, geo.size.width - barWidth / 2 - 8)
-                let centerX = min(max(rawX, minCenterX), maxCenterX)
-                let minCenterY = showAbove
-                    ? barHeight / 2 + 4
-                    : barHeight / 2 + pointerHeight + 6
-                let maxCenterY = max(
-                    minCenterY,
-                    showAbove
-                        ? geo.size.height - barHeight / 2 - pointerHeight - 6
-                        : geo.size.height - barHeight / 2 - 8
-                )
-                let centerY = min(max(rawY, minCenterY), maxCenterY)
-                let pointerLeft = pointerWidth / 2 + 4
-                let pointerRight = max(pointerLeft, barWidth - pointerWidth / 2 - 4)
-                let pointerX = min(
-                    max((hasAnchor ? anchor.midX : centerX) - (centerX - barWidth / 2), pointerLeft),
-                    pointerRight
-                )
+                let centerX = geo.size.width / 2
+                let centerY = max(barHeight / 2 + 8, geo.size.height - barHeight / 2 - 12)
 
                 ZStack(alignment: .topLeading) {
                     Color.clear
@@ -1213,23 +1149,8 @@ struct ChatView: View {
                             closeActions()
                         }
 
-                    ZStack {
-                        ChatFloatingActionBar(items: items, disabled: batchBusy) { action in
-                            handleAction(action, message: target)
-                        }
-                        .frame(width: barWidth, height: barHeight)
-
-                        if hasAnchor {
-                            ChatActionBarPointer(pointsDown: showAbove)
-                                .fill(ChatFloatingActionBar.fill)
-                                .frame(width: pointerWidth, height: pointerHeight)
-                                .position(
-                                    x: pointerX,
-                                    y: showAbove
-                                        ? barHeight + pointerHeight / 2
-                                        : -pointerHeight / 2
-                                )
-                        }
+                    ChatFloatingActionBar(items: items, disabled: batchBusy) { action in
+                        handleAction(action, message: target)
                     }
                     .frame(width: barWidth, height: barHeight)
                     .position(x: centerX, y: centerY)
@@ -1242,7 +1163,10 @@ struct ChatView: View {
     // MARK: - 消息列表
 
     private var messageList: some View {
-        let _ = CrashReporter.markOnce("messageList")
+        AnyView(messageListBody)
+    }
+
+    private var messageListBody: some View {
         return GeometryReader { viewport in
             ScrollViewReader { proxy in
                 let mentions = mentionDirectory
@@ -1310,12 +1234,6 @@ struct ChatView: View {
                                 mentions: mentions
                             )
                             .id(row.id)
-                            .transition(
-                                .asymmetric(
-                                    insertion: .move(edge: .bottom).combined(with: .opacity),
-                                    removal: .opacity
-                                )
-                            )
                         }
 
                         Color.clear
@@ -1344,12 +1262,6 @@ struct ChatView: View {
                         contentBottom: contentBottom,
                         viewportHeight: viewport.size.height
                     )
-                }
-                .onPreferenceChange(ChatRowFrameKey.self) { frames in
-                    // 行坐标每次布局都会重算，值不变时不要再写 @State，避免布局循环。
-                    if frames != rowFrames {
-                        rowFrames = frames
-                    }
                 }
                 .onChange(of: viewport.size.height) { _ in
                     // 键盘弹出/收起：原本在底部附近时保持贴底，用户上滑后不再自动跟随。
@@ -1650,14 +1562,6 @@ struct ChatView: View {
                 peerName: current.title
             )
             .contentShape(Rectangle())
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: ChatRowFrameKey.self,
-                        value: [message.localId: proxy.frame(in: .global)]
-                    )
-                }
-            )
         }
     }
 
@@ -3722,9 +3626,7 @@ struct ChatView: View {
     }
 
     private func refreshLatest() async {
-        CrashReporter.mark("refreshLatest begin")
-        defer { CrashReporter.mark("refreshLatest done") }
-        if messages.isEmpty {
+                if messages.isEmpty {
             isLoadingLatest = true
         }
         defer { isLoadingLatest = false }
