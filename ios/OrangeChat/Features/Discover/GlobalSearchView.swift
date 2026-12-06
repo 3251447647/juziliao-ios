@@ -338,7 +338,7 @@ struct GlobalSearchView: View {
                     badgeHeight: 12,
                     animatedBadges: false
                 )
-                Text(lastMessagePreview(conversation.lastMessage))
+                Text(lastMessagePreview(conversation))
                     .font(.system(size: 12))
                     .foregroundColor(OCTheme.secondaryText)
                     .lineLimit(1)
@@ -353,9 +353,9 @@ struct GlobalSearchView: View {
         .contentShape(Rectangle())
     }
 
-    private func lastMessagePreview(_ message: Message?) -> String {
-        guard let message else { return "暂无消息" }
-        let text = Format.messagePreview(ChatMessage.from(message))
+    private func lastMessagePreview(_ conversation: Conversation) -> String {
+        let text = Format.conversationPreviewParts(conversation, currentUserId: app.me?.id ?? 0)
+            .body
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? "暂无消息" : text
     }

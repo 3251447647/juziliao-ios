@@ -1327,7 +1327,10 @@ struct ChatView: View {
                     )
                 }
                 .onPreferenceChange(ChatRowFrameKey.self) { frames in
-                    rowFrames = frames
+                    // 行坐标每次布局都会重算，值不变时不要再写 @State，避免布局循环。
+                    if frames != rowFrames {
+                        rowFrames = frames
+                    }
                 }
                 .onChange(of: viewport.size.height) { _ in
                     // 键盘弹出/收起：原本在底部附近时保持贴底，用户上滑后不再自动跟随。
