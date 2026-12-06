@@ -726,7 +726,8 @@ struct ChatView: View {
     }
 
     private var chatNavigation: some View {
-        chatBase
+        let _ = CrashReporter.markOnce("chatNavigation")
+        return chatBase
             .navigationDestination(isPresented: $showLookupUser) {
                 if let lookupUserId {
                     UserProfileView(userId: lookupUserId, groupId: profileGroupId)
@@ -827,33 +828,34 @@ struct ChatView: View {
     }
 
     private var chatChrome: some View {
-        chatNavigation
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
-                    meetingLiveBar
-                    groupStatusBanner
-                    pinBanner
-                }
+        let _ = CrashReporter.markOnce("chatChrome")
+        // 用普通 VStack 组合代替 safeAreaInset：
+        // safeAreaInset + TextField + NavigationStack 在 iOS 26 上会触发布局循环，
+        // 表现为点进会话后主线程被反复布局拖死、最终被系统杀掉。
+        return VStack(spacing: 0) {
+            meetingLiveBar
+            groupStatusBanner
+            pinBanner
+            chatNavigation
+            if isSelecting {
+                selectionActionBar
+            } else {
+                inputArea
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isSelecting {
-                    selectionActionBar
-                } else {
-                    inputArea
-                }
+        }
+        .overlay {
+            if recorder.isRecording {
+                recordingOverlay
             }
-            .overlay {
-                if recorder.isRecording {
-                    recordingOverlay
-                }
-            }
-            .overlay {
-                messageActionOverlay
-            }
+        }
+        .overlay {
+            messageActionOverlay
+        }
     }
 
     private var chatLifecycle: some View {
-        chatChrome
+        let _ = CrashReporter.markOnce("chatLifecycle")
+        return chatChrome
             .onChange(of: inputFocused) { (focused: Bool) in
                 if focused {
                     nearBottomBeforeFocus = isNearBottom
@@ -903,7 +905,8 @@ struct ChatView: View {
     }
 
     private var chatRealtime: some View {
-        chatLifecycle
+        let _ = CrashReporter.markOnce("chatRealtime")
+        return chatLifecycle
             .onReceive(NotificationCenter.default.publisher(for: .ocNewMessage)) { (notification: Notification) in
                 guard let message = notification.userInfo?["message"] as? Message,
                       message.conversationId == conversation.id else { return }
@@ -1003,7 +1006,8 @@ struct ChatView: View {
     }
 
     private var chatRealtimeMore: some View {
-        chatRealtime
+        let _ = CrashReporter.markOnce("chatRealtimeMore")
+        return chatRealtime
             .onReceive(NotificationCenter.default.publisher(for: .ocJumpToChatMessage)) { (notification: Notification) in
                 guard let id = notification.userInfo?["conversationId"] as? Int,
                       id == conversation.id else { return }

@@ -237,13 +237,13 @@ final class CrashReporter {
         let probe = HangProbe()
         queue.async {
             let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now() + 2, repeating: 2)
+            timer.schedule(deadline: .now() + 1, repeating: 1)
             timer.setEventHandler {
                 DispatchQueue.main.async {
                     probe.pong()
                 }
                 let silent = probe.silentSeconds()
-                if silent > 6 {
+                if silent > 2 {
                     writeHangReport(silent: silent)
                     probe.reset()
                 }
