@@ -106,6 +106,9 @@ final class CrashReporter {
     private static let endpoint = URL(string: "https://juziliao.cn/api/client-crash")!
     private static let pendingFileName = "crash-pending.json"
     private static let signalFileName = "crash-signal.txt"
+    private static let hangFileName = "crash-hang.txt"
+    private static let runMarkerFileName = "run.marker"
+    private static let lastBreadcrumbFileName = "last-breadcrumb.txt"
     private static let payloadLimit = 20_000
     private static let breadcrumbLimit = 8
 
@@ -138,6 +141,8 @@ final class CrashReporter {
         ocCrashBreadcrumb.initialize(repeating: 0, count: ocCrashBreadcrumbCapacity)
         ocCrashNumberBuffer.initialize(repeating: 0, count: 24)
 
+        markRunStart()
+        startHangWatchdog()
         NSSetUncaughtExceptionHandler(ocHandleUncaughtException)
         _ = signal(SIGABRT, ocHandleFatalSignal)
         _ = signal(SIGSEGV, ocHandleFatalSignal)
@@ -163,6 +168,7 @@ final class CrashReporter {
         CrashReporter.stateLock.unlock()
         CrashReporter.storeSignalBreadcrumb(text)
         ocCrashRecentBreadcrumbText = recent
+        try? text.write(to: CrashReporter.fileURL(CrashReporter.lastBreadcrumbFileName), atomically: true, encoding: .utf8)
     }
 
     private static func storeSignalBreadcrumb(_ text: String) {
@@ -178,8 +184,76 @@ final class CrashReporter {
         ocCrashBreadcrumbLength = bytes.count
     }
 
+    // MARK: - 运行标记 / 卡死看门狗
+
+    /// 每次启动写运行标记；正常进入后台时清除。下次启动若标记仍在，说明上次被系统强杀（卡死/内存）。
+    private static func markRunStart() {
+        let text = "\(Date().timeIntervalSince1970)"
+        try? text.write(to: fileURL(runMarkerFileName), atomically: true, encoding: .utf8)
+    }
+
+    /// 正常退到后台时调用：清除运行标记，避免把正常杀进程误判成卡死。
+    static func markCleanExit() {
+        try? FileManager.default.removeItem(at: fileURL(runMarkerFileName))
+    }
+
+    /// 主线程卡死检测：后台定时 ping 主队列，连续 6 秒无响应就写卡死现场。
+    /// 看门狗状态用类持有，避免在并发闭包里捕获可变变量。
+    private final class HangProbe {
+        private let lock = NSLock()
+        private var lastPong = Date().timeIntervalSince1970
+        func pong() {
+            lock.lock()
+            lastPong = Date().timeIntervalSince1970
+            lock.unlock()
+        }
+        func silentSeconds() -> TimeInterval {
+            lock.lock()
+            defer { lock.unlock() }
+            return Date().timeIntervalSince1970 - lastPong
+        }
+        func reset() {
+            pong()
+        }
+    }
+
+    private static func startHangWatchdog() {
+        let queue = DispatchQueue(label: "oc.crash.hang", qos: .utility)
+        let probe = HangProbe()
+        queue.async {
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + 2, repeating: 2)
+            timer.setEventHandler {
+                DispatchQueue.main.async {
+                    probe.pong()
+                }
+                let silent = probe.silentSeconds()
+                if silent > 6 {
+                    writeHangReport(silent: silent)
+                    probe.reset()
+                }
+            }
+            timer.resume()
+        }
+    }
+
+    private static func writeHangReport(silent: TimeInterval) {
+        let breadcrumb = (try? String(contentsOf: fileURL(lastBreadcrumbFileName), encoding: .utf8)) ?? ocCrashRecentBreadcrumbText
+        let report = CrashPendingReport(
+            signal: "HANG",
+            message: "主线程卡死 \(Int(silent)) 秒（可能被系统强杀）",
+            stack: "hang watchdog",
+            breadcrumb: breadcrumb,
+            appVersion: cachedAppVersion,
+            systemVersion: cachedSystemVersion,
+            device: cachedDevice
+        )
+        try? JSONEncoder().encode(report).write(to: fileURL(hangFileName), options: .atomic)
+    }
+
     /// 启动后调用：有遗留崩溃文件就上报，成功即删除，失败留到下次启动重试。
     static func uploadPendingIfNeeded() {
+        reportAbnormalExitIfNeeded()
         guard hasPendingReport() else { return }
 
         stateLock.lock()
@@ -208,6 +282,7 @@ final class CrashReporter {
     private static func hasPendingReport() -> Bool {
         let manager = FileManager.default
         return manager.fileExists(atPath: fileURL(signalFileName).path)
+            || manager.fileExists(atPath: fileURL(hangFileName).path)
             || manager.fileExists(atPath: fileURL(pendingFileName).path)
     }
 
@@ -219,9 +294,47 @@ final class CrashReporter {
             }
             return
         }
+        if FileManager.default.fileExists(atPath: fileURL(hangFileName).path) {
+            if let report = readJSONReport(hangFileName), await post(report) {
+                try? FileManager.default.removeItem(at: fileURL(hangFileName))
+            }
+            return
+        }
         if let report = readPendingReport(), await post(report) {
             try? FileManager.default.removeItem(at: fileURL(pendingFileName))
         }
+    }
+
+    /// 上次运行没有正常退到后台就消失了：多半是卡死/被强杀，补一条面包屑上报后清除标记。
+    private static func reportAbnormalExitIfNeeded() {
+        let marker = fileURL(runMarkerFileName)
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: marker.path) else { return }
+        if manager.fileExists(atPath: fileURL(signalFileName).path)
+            || manager.fileExists(atPath: fileURL(hangFileName).path)
+            || manager.fileExists(atPath: fileURL(pendingFileName).path) {
+            return
+        }
+        let breadcrumb = (try? String(contentsOf: fileURL(lastBreadcrumbFileName), encoding: .utf8)) ?? ""
+        let report = CrashPendingReport(
+            signal: "ABNORMAL_EXIT",
+            message: "上次运行异常结束（无崩溃信号，疑似卡死被系统强杀）",
+            stack: "",
+            breadcrumb: breadcrumb,
+            appVersion: cachedAppVersion,
+            systemVersion: cachedSystemVersion,
+            device: cachedDevice
+        )
+        Task.detached(priority: .utility) {
+            _ = await post(report)
+        }
+        try? manager.removeItem(at: marker)
+        markRunStart()
+    }
+
+    private static func readJSONReport(_ name: String) -> CrashPendingReport? {
+        guard let data = try? Data(contentsOf: fileURL(name)) else { return nil }
+        return try? JSONDecoder().decode(CrashPendingReport.self, from: data)
     }
 
     private static func readPendingReport() -> CrashPendingReport? {

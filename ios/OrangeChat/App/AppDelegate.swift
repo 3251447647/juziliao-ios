@@ -29,6 +29,10 @@ enum OrientationLock {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        CrashReporter.markCleanExit()
+    }
+
     func application(
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
