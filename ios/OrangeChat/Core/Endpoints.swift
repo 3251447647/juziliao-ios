@@ -64,6 +64,15 @@ enum Endpoints {
         "/groups/\(groupId)/meeting/comments"
     }
 
+    /// 会议成员管理：主持人或群主/管理员禁言、踢出。
+    static func groupMeetingMute(groupId: Int) -> String {
+        "/groups/\(groupId)/meeting/mute"
+    }
+
+    static func groupMeetingKick(groupId: Int) -> String {
+        "/groups/\(groupId)/meeting/kick"
+    }
+
     static let rechargeOptions = "/wallet/recharge/options"
     static let recharge = "/wallet/recharge"
     static let rechargeOrders = "/wallet/recharge/orders"

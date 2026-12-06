@@ -1321,9 +1321,39 @@ final class AppState: ObservableObject {
             handleGroupCallStarted(event.data)
         case "group.call.ended", "group.meeting.ended":
             handleGroupSessionEnded(event.type, event.data)
+        case "group.meeting.muted":
+            handleGroupMeetingMuted(event.data)
+        case "group.meeting.kicked":
+            handleGroupMeetingKicked(event.data)
         default:
             break
         }
+    }
+
+    /// 主持人静音自己：只处理本人，不发通知。
+    private func handleGroupMeetingMuted(_ data: [String: Any]) {
+        let groupId = intValue(data["groupId"]) ?? 0
+        let muted = (data["muted"] as? Bool) ?? (intValue(data["muted"]) == 1)
+        guard muted, groupId > 0,
+              MeetingSession.shared.isActive,
+              MeetingSession.shared.groupId == groupId else { return }
+        MeetingSession.shared.controller.setMicrophone(enabled: false)
+        showToast("你已被主持人静音")
+    }
+
+    /// 被移出会议：结束本地会话并让会议页退回聊天。
+    private func handleGroupMeetingKicked(_ data: [String: Any]) {
+        let groupId = intValue(data["groupId"]) ?? 0
+        guard groupId > 0,
+              MeetingSession.shared.isActive,
+              MeetingSession.shared.groupId == groupId else { return }
+        NotificationCenter.default.post(
+            name: .ocGroupSessionEnded,
+            object: nil,
+            userInfo: ["groupId": groupId, "meetingId": 0, "kind": MeetingSession.shared.kind]
+        )
+        Task { await MeetingSession.shared.finish(refresh: true) }
+        showToast("你已被主持人移出会议")
     }
 
     private func handleNewMessage(_ message: Message) {

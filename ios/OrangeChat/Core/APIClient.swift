@@ -1270,6 +1270,22 @@ final class APIClient {
         )
     }
 
+    /// 主持人或群主/管理员禁言 / 解除禁言会议成员。
+    func muteMeetingMember(groupId: Int, userId: Int, muted: Bool) async throws -> EmptyResponse {
+        try await post(
+            Endpoints.groupMeetingMute(groupId: groupId),
+            body: ["userId": userId, "muted": muted]
+        )
+    }
+
+    /// 主持人或群主/管理员把成员移出会议。
+    func kickMeetingMember(groupId: Int, userId: Int) async throws -> EmptyResponse {
+        try await post(
+            Endpoints.groupMeetingKick(groupId: groupId),
+            body: ["userId": userId]
+        )
+    }
+
     // MARK: - 上传
 
     /// 视频统一按 video/mp4 上传，服务端会按文件头纠正实际容器格式。

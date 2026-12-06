@@ -11,6 +11,19 @@ struct GroupMeetingVideoTile: Identifiable {
     let isScreen: Bool
 }
 
+/// 成员条数据：identity 为 LiveKit 参与者身份（即用户 ID 字符串）。
+struct MeetingMemberItem: Identifiable {
+    let id: String
+    let identity: String
+    let name: String
+    let avatar: String?
+    let vipLevel: Int
+    let isPretty: Bool
+    let isLocal: Bool
+    let isSpeaking: Bool
+    let isMuted: Bool
+}
+
 final class GroupMeetingController: NSObject, ObservableObject {
     enum MeetingState: Equatable {
         case idle
@@ -28,6 +41,10 @@ final class GroupMeetingController: NSObject, ObservableObject {
     @Published private(set) var cameraEnabled = false
     @Published private(set) var screenSharing = false
     @Published private(set) var speakingIds: Set<String> = []
+    /// 麦克风静音身份集合：远端取音频轨 isMuted（未发布麦克风视为静音），本地取本地音频轨。
+    @Published private(set) var mutedIds: Set<String> = []
+    /// 已被移出会议的成员：媒体层断开前先隐藏，避免残影。
+    @Published private(set) var removedIdentities: Set<String> = []
     @Published private(set) var participantCount = 1
     @Published private(set) var remoteParticipantIds: [String] = []
     @Published private(set) var participantNames: [String: String] = [:]
@@ -135,6 +152,42 @@ final class GroupMeetingController: NSObject, ObservableObject {
         }
     }
 
+    /// 指定麦克风开关：被主持人禁言时由信令事件调用 setMicrophone(enabled: false)。
+    func setMicrophone(enabled: Bool) {
+        guard let room else {
+            onMain { self.microphoneMuted = !enabled }
+            return
+        }
+        Task {
+            try? await room.localParticipant.setMicrophone(enabled: enabled)
+            self.onMain { self.microphoneMuted = !enabled }
+            self.refreshTracks(from: room)
+        }
+    }
+
+    /// 管理操作后的乐观更新：静音角标立即生效，随后由轨道状态覆盖。
+    func applyMuteState(identity: String, muted: Bool) {
+        guard !identity.isEmpty else { return }
+        onMain {
+            if muted {
+                self.mutedIds.insert(identity)
+            } else {
+                self.mutedIds.remove(identity)
+            }
+        }
+    }
+
+    /// 被移出会议：先隐藏成员条中的目标，房间断开后自然消失。
+    func applyKicked(identity: String) {
+        guard !identity.isEmpty else { return }
+        onMain {
+            self.removedIdentities.insert(identity)
+            self.remoteParticipantIds.removeAll { $0 == identity }
+            self.remoteVideos.removeAll { $0.identity == identity }
+            self.participantNames[identity] = nil
+        }
+    }
+
     func toggleCamera() {
         let target = !cameraEnabled
         guard let room else { return }
@@ -237,6 +290,7 @@ final class GroupMeetingController: NSObject, ObservableObject {
         var videos: [GroupMeetingVideoTile] = []
         var identities: [String] = []
         var names: [String: String] = [:]
+        var muted: Set<String> = []
         for participant in participants {
             let identity = participant.identity?.stringValue ?? ""
             let name = participant.name?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -244,6 +298,14 @@ final class GroupMeetingController: NSObject, ObservableObject {
             if !identity.isEmpty {
                 identities.append(identity)
                 names[identity] = displayName
+                // 未发布麦克风轨也视为静音，成员条需要给小角标。
+                let micPublications = participant.audioTracks.filter {
+                    $0.source != .screenShareAudio
+                }
+                let hasLiveMic = micPublications.contains { !$0.isMuted }
+                if !hasLiveMic {
+                    muted.insert(identity)
+                }
             }
             let screenPublications = participant.videoTracks.filter {
                 $0.source == .screenShareVideo
@@ -279,18 +341,31 @@ final class GroupMeetingController: NSObject, ObservableObject {
         let localIdentity = source.localParticipant.identity?.stringValue ?? ""
         let localSpeaking = !localIdentity.isEmpty
             && source.activeSpeakers.contains { $0.identity?.stringValue == localIdentity }
-        let count = source.remoteParticipants.count + 1
+        let localMicMuted = source.localParticipant.audioTracks
+            .first { $0.source != .screenShareAudio }?
+            .isMuted
 
         onMain {
+            // 已被移出会议的成员在媒体层断开前先隐藏，避免出现残影。
+            let removed = self.removedIdentities
+            let visibleIds = identities.filter { !removed.contains($0) }
+            let localMuted = localMicMuted ?? self.microphoneMuted
+            var nextMuted = muted.subtracting(removed)
+            if localMuted, !localIdentity.isEmpty {
+                nextMuted.insert(localIdentity)
+            }
+
             self.remoteScreenTrack = screen
-            self.remoteVideos = videos
+            self.remoteVideos = videos.filter { !removed.contains($0.identity) }
             self.localVideoTrack = localTrack
-            self.speakingIds = speaking
-            self.participantCount = max(1, count)
-            self.remoteParticipantIds = identities
+            self.speakingIds = speaking.subtracting(removed)
+            self.mutedIds = nextMuted
+            self.participantCount = max(1, visibleIds.count + 1)
+            self.remoteParticipantIds = visibleIds
             self.participantNames = names
             self.localIdentity = localIdentity
             self.localSpeaking = localSpeaking
+            self.microphoneMuted = localMuted
         }
     }
 
@@ -321,6 +396,8 @@ final class GroupMeetingController: NSObject, ObservableObject {
             self.cameraEnabled = false
             self.screenSharing = false
             self.speakingIds = []
+            self.mutedIds = []
+            self.removedIdentities = []
             self.participantCount = 1
             self.remoteParticipantIds = []
             self.participantNames = [:]
@@ -428,6 +505,8 @@ extension GroupMeetingController: RoomDelegate {
             self.participantNames = [:]
             self.localIdentity = ""
             self.localSpeaking = false
+            self.mutedIds = []
+            self.removedIdentities = []
         }
     }
 }
@@ -449,6 +528,19 @@ struct GroupMeetingView: View {
     @State private var showEndConfirm = false
     @State private var showComments = true
     @FocusState private var commentFocused: Bool
+
+    /// 群成员头像反查表：identity（用户 ID 字符串）→ 用户资料。
+    @State private var memberUsers: [Int: User] = [:]
+    @State private var myRole = ""
+    @State private var groupOwnerId: Int?
+    @State private var actionTarget: MeetingMemberItem?
+    @State private var kickTarget: MeetingMemberItem?
+    @State private var showKickConfirm = false
+    @State private var memberBusy = false
+    @State private var speakingPulse = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var app: AppState { AppState.shared }
 
     private var isCall: Bool {
         kind == "call" || meeting?.isCall == true || (session.isActive && session.groupId == groupId && session.isCall)
@@ -472,6 +564,74 @@ struct GroupMeetingView: View {
         if let first = controller.remoteVideos.first { return first.name }
         if controller.localVideoTrack != nil { return "我" }
         return groupName
+    }
+
+    private var isHostNow: Bool {
+        if isHost { return true }
+        if session.isActive, session.groupId == groupId, session.isHost { return true }
+        guard let myId = app.me?.id else { return false }
+        if let ownerId = groupOwnerId, ownerId == myId { return true }
+        let role = myRole.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if role == "owner" || role == "admin" { return true }
+        if let current = meeting ?? controller.meeting, current.isHost(userId: myId) { return true }
+        return false
+    }
+
+    private var canManageMembers: Bool { isHostNow }
+
+    /// 成员条：自己固定在后，其他成员按控制器顺序；已被移出会议的成员不再展示。
+    private var memberItems: [MeetingMemberItem] {
+        var items: [MeetingMemberItem] = []
+        let me = app.me
+        let localId = controller.localIdentity
+        items.append(
+            MeetingMemberItem(
+                id: "local",
+                identity: localId,
+                name: me?.displayName ?? "我",
+                avatar: me?.avatar,
+                vipLevel: me?.effectiveVipLevel ?? 0,
+                isPretty: me?.isPretty ?? false,
+                isLocal: true,
+                isSpeaking: controller.localSpeaking
+                    || (!localId.isEmpty && controller.speakingIds.contains(localId)),
+                isMuted: controller.microphoneMuted
+                    || (!localId.isEmpty && controller.mutedIds.contains(localId))
+            )
+        )
+        for identity in controller.remoteParticipantIds {
+            guard !identity.isEmpty, identity != localId else { continue }
+            guard !controller.removedIdentities.contains(identity) else { continue }
+            let uid = Int(identity)
+            let user = uid.flatMap { memberUsers[$0] }
+            let participantName = controller.participantNames[identity] ?? ""
+            let fallbackName = participantName.isEmpty ? "群成员" : participantName
+            items.append(
+                MeetingMemberItem(
+                    id: identity,
+                    identity: identity,
+                    name: user?.displayName ?? fallbackName,
+                    avatar: user?.avatar,
+                    vipLevel: user?.effectiveVipLevel ?? 0,
+                    isPretty: user?.isPretty ?? false,
+                    isLocal: false,
+                    isSpeaking: controller.speakingIds.contains(identity),
+                    isMuted: controller.mutedIds.contains(identity)
+                )
+            )
+        }
+        return items
+    }
+
+    /// 头部副标题：优先第一个说话的远端成员，否则正在说话的自己。
+    private var speakingName: String? {
+        if let remote = memberItems.first(where: { !$0.isLocal && $0.isSpeaking }) {
+            return remote.name
+        }
+        if let local = memberItems.first(where: { $0.isLocal && $0.isSpeaking }) {
+            return local.name
+        }
+        return nil
     }
 
     var body: some View {
@@ -499,6 +659,9 @@ struct GroupMeetingView: View {
                 isHost: isHost,
                 meeting: meeting
             )
+        }
+        .task {
+            await loadMemberDirectory()
         }
         .alert(isCall ? "结束群通话" : "结束会议", isPresented: $showEndConfirm) {
             Button("取消", role: .cancel) {}
@@ -581,6 +744,9 @@ struct GroupMeetingView: View {
         VStack(spacing: 0) {
             topBar
             stage
+            if controller.remoteScreenTrack == nil {
+                memberStrip(compact: false)
+            }
             if showComments {
                 commentsPanel
             }
@@ -589,6 +755,44 @@ struct GroupMeetingView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             controlsBar
         }
+        .confirmationDialog(
+            actionTarget?.name ?? "成员操作",
+            isPresented: memberActionsPresented,
+            titleVisibility: .visible,
+            presenting: actionTarget
+        ) { target in
+            if target.isMuted {
+                Button("解除静音") { requestMute(target, muted: false) }
+            } else {
+                Button("静音") { requestMute(target, muted: true) }
+            }
+            Button("移出会议", role: .destructive) {
+                kickTarget = target
+                actionTarget = nil
+                // 等确认菜单完全收起后再弹二次确认，避免两个弹窗相互顶掉。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    showKickConfirm = true
+                }
+            }
+            Button("取消", role: .cancel) { actionTarget = nil }
+        } message: { target in
+            Text("仅主持人或群管理可管理会议成员。")
+        }
+        .alert("移出会议", isPresented: $showKickConfirm, presenting: kickTarget) { target in
+            Button("取消", role: .cancel) { kickTarget = nil }
+            Button("移出", role: .destructive) { requestKick(target) }
+        } message: { target in
+            Text("确定将「\(target.name)」移出当前会议？")
+        }
+    }
+
+    private var memberActionsPresented: Binding<Bool> {
+        Binding(
+            get: { actionTarget != nil },
+            set: { presented in
+                if !presented { actionTarget = nil }
+            }
+        )
     }
 
     private var topBar: some View {
@@ -619,6 +823,13 @@ struct GroupMeetingView: View {
                     Text(isCall ? "通话中 · \(controller.participantCount) 人" : "直播中 · \(controller.participantCount) 人")
                         .font(.system(size: 10.5))
                         .foregroundColor(.white.opacity(0.55))
+                }
+                if let speakingName {
+                    Text("正在说话：\(speakingName)")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(OCTheme.online)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
 
@@ -719,14 +930,193 @@ struct GroupMeetingView: View {
                 }
                 .padding(12)
             }
+            .opacity(controller.remoteScreenTrack == nil ? 1 : 0)
 
-            participantStrip
+            if controller.remoteScreenTrack != nil {
+                VStack {
+                    Spacer(minLength: 0)
+                    memberStrip(compact: true)
+                        .padding(.bottom, 6)
+                        .background(
+                            LinearGradient(
+                                colors: [Color.black.opacity(0), Color.black.opacity(0.55)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                }
                 .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 42)
+            } else {
+                participantStrip
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 42)
+            }
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .layoutPriority(1)
+    }
+
+    // MARK: 成员条
+
+    /// 横向成员条：说话中头像外圈描边呼吸 + 昵称变绿加粗，静音成员右上角带角标。
+    private func memberStrip(compact: Bool) -> some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: compact ? 10 : 14) {
+                    ForEach(memberItems) { item in
+                        memberBadge(item, compact: compact)
+                    }
+                }
+                .padding(.horizontal, compact ? 12 : 14)
+                .padding(.vertical, compact ? 4 : 7)
+            }
+
+            if memberBusy {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .scaleEffect(0.65)
+                    .padding(.trailing, 12)
+            }
+        }
+        .onAppear(perform: startSpeakingPulse)
+    }
+
+    private func memberBadge(_ item: MeetingMemberItem, compact: Bool) -> some View {
+        let size: CGFloat = compact ? 28 : 44
+        let interactive = canManageMembers && !item.isLocal && !memberBusy
+        return VStack(spacing: compact ? 3 : 5) {
+            ZStack {
+                if item.isSpeaking {
+                    Circle()
+                        .stroke(OCTheme.online, lineWidth: 2)
+                        .frame(width: size + 8, height: size + 8)
+                        .opacity(speakingPulse ? 0.25 : 1)
+                        .scaleEffect(speakingPulse ? 1.06 : 1)
+                }
+                OCAvatar(
+                    url: item.avatar,
+                    size: size,
+                    name: item.name,
+                    vipLevel: item.vipLevel,
+                    pretty: item.isPretty
+                )
+                .overlay(
+                    Circle()
+                        .stroke(
+                            item.isSpeaking ? OCTheme.online : Color.clear,
+                            lineWidth: 2
+                        )
+                )
+                if item.isMuted {
+                    Image(systemName: "mic.slash.fill")
+                        .font(.system(size: compact ? 6.5 : 8, weight: .bold))
+                        .foregroundColor(.white.opacity(0.92))
+                        .frame(width: compact ? 14 : 16, height: compact ? 14 : 16)
+                        .background(Color(hex: 0x2A2A32))
+                        .clipShape(Circle())
+                        .frame(
+                            width: size + 8,
+                            height: size + 8,
+                            alignment: .topTrailing
+                        )
+                }
+            }
+            .frame(width: size + 8, height: size + 8)
+
+            HStack(spacing: 2) {
+                Text(item.name)
+                    .font(.system(size: compact ? 9 : 10.5, weight: item.isSpeaking ? .semibold : .regular))
+                    .foregroundColor(item.isSpeaking ? OCTheme.online : .white.opacity(0.8))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if item.isLocal {
+                    Text("我")
+                        .font(.system(size: compact ? 7.5 : 8.5))
+                        .foregroundColor(.white.opacity(0.42))
+                }
+            }
+            .frame(maxWidth: compact ? 62 : 74)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { presentMemberActions(item) }
+        .onLongPressGesture(minimumDuration: 0.35) { presentMemberActions(item) }
+        .opacity(interactive ? 1 : (item.isLocal ? 1 : 0.98))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(item.name)\(item.isLocal ? "，我" : "")\(item.isSpeaking ? "，正在说话" : "")\(item.isMuted ? "，已静音" : "")"
+        )
+        .accessibilityAddTraits(interactive ? .isButton : [])
+    }
+
+    private func startSpeakingPulse() {
+        guard !reduceMotion, !speakingPulse else { return }
+        withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {
+            speakingPulse = true
+        }
+    }
+
+    /// 拉群详情建头像反查表：identity 为用户 ID 字符串，查不到时退回首字昵称。
+    private func loadMemberDirectory() async {
+        guard groupId > 0 else { return }
+        do {
+            let detail = try await APIClient.shared.fetchGroupDetail(groupId: groupId)
+            var users: [Int: User] = [:]
+            for member in detail.members {
+                users[member.user.id] = member.user
+            }
+            memberUsers = users
+            groupOwnerId = detail.group.ownerId
+            myRole = (detail.myRole ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        } catch {}
+    }
+
+    private func presentMemberActions(_ item: MeetingMemberItem) {
+        guard canManageMembers, !item.isLocal, !memberBusy else { return }
+        guard let uid = Int(item.identity), uid > 0 else { return }
+        OCHaptics.selection()
+        actionTarget = item
+    }
+
+    private func requestMute(_ target: MeetingMemberItem, muted: Bool) {
+        guard let uid = Int(target.identity), uid > 0, !memberBusy else { return }
+        memberBusy = true
+        actionTarget = nil
+        OCHaptics.selection()
+        Task { @MainActor in
+            do {
+                _ = try await APIClient.shared.muteMeetingMember(
+                    groupId: groupId,
+                    userId: uid,
+                    muted: muted
+                )
+                controller.applyMuteState(identity: target.identity, muted: muted)
+                app.showToast(muted ? "已静音\(target.name)" : "已解除\(target.name)的静音")
+            } catch {
+                app.showErrorToast(error, fallback: "操作失败，请稍后重试")
+            }
+            memberBusy = false
+        }
+    }
+
+    private func requestKick(_ target: MeetingMemberItem) {
+        guard let uid = Int(target.identity), uid > 0, !memberBusy else { return }
+        memberBusy = true
+        kickTarget = nil
+        OCHaptics.impact(.medium)
+        Task { @MainActor in
+            do {
+                _ = try await APIClient.shared.kickMeetingMember(
+                    groupId: groupId,
+                    userId: uid
+                )
+                controller.applyKicked(identity: target.identity)
+                app.showToast("已将\(target.name)移出会议")
+            } catch {
+                app.showErrorToast(error, fallback: "操作失败，请稍后重试")
+            }
+            memberBusy = false
+        }
     }
 
     private var participantStrip: some View {
