@@ -113,7 +113,7 @@ struct GroupManageView: View {
         }
         .navigationDestination(isPresented: $showSupportChat) {
             if let supportConversation {
-                ChatScreen(conversation: supportConversation)
+                ChatView(conversation: supportConversation)
             }
         }
         .fullScreenCover(isPresented: $showTransferPicker) {

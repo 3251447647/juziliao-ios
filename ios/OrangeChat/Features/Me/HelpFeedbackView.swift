@@ -171,7 +171,7 @@ struct HelpFeedbackView: View {
         }
         .navigationDestination(isPresented: $showSupportChat) {
             if let conversation = supportConversation {
-                ChatScreen(conversation: conversation)
+                ChatView(conversation: conversation)
             } else {
                 EmptyView()
             }

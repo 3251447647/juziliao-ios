@@ -145,7 +145,7 @@ struct HomeSearchView: View {
         .ocHidesTabBar()
         .navigationDestination(isPresented: $showChat) {
             if let conversation = chatConversation {
-                ChatScreen(conversation: conversation)
+                ChatView(conversation: conversation)
             }
         }
         .navigationDestination(isPresented: $showProfile) {

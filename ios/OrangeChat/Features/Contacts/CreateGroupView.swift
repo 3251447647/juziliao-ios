@@ -136,7 +136,7 @@ struct CreateGroupView: View {
         .ocHidesTabBar()
         .navigationDestination(isPresented: $showChat) {
             if let createdConversation {
-                ChatScreen(conversation: createdConversation)
+                ChatView(conversation: createdConversation)
             }
         }
         .navigationDestination(isPresented: $showAddFriend) {

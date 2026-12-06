@@ -642,7 +642,9 @@ struct ChatView: View {
     }
 
     var body: some View {
-        chatSheets
+        // 旧版聊天页结构在部分系统版本上会在首次布局时卡死主线程（已被系统强杀）。
+        // 这里直接渲染结构极简的 ChatScreen，保留原入口与调用方不变。
+        ChatScreen(conversation: conversation)
     }
 
     private var chatBase: some View {

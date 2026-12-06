@@ -137,7 +137,7 @@ struct ConversationListView: View {
         }
         .navigationDestination(isPresented: $showChat) {
             if let conversation = openedConversation {
-                ChatScreen(conversation: conversation)
+                ChatView(conversation: conversation)
                     .onAppear { CrashReporter.mark("navDest.appear id=\(conversation.id)") }
             } else {
                 Color.clear

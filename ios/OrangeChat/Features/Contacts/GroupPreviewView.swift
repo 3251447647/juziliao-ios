@@ -50,7 +50,7 @@ struct GroupPreviewView: View {
                 }
 
                 if let conversation {
-                    NavigationLink(destination: ChatScreen(conversation: conversation)) {
+                    NavigationLink(destination: ChatView(conversation: conversation)) {
                         Text("进入群聊")
                             .font(.system(size: 16, weight: .medium))
                             .foregroundColor(.white)
@@ -100,7 +100,7 @@ struct GroupPreviewView: View {
         }
         .navigationDestination(isPresented: $showChat) {
             if let conversation {
-                ChatScreen(conversation: conversation)
+                ChatView(conversation: conversation)
             }
         }
     }

@@ -172,7 +172,7 @@ struct UserProfileView: View {
         }
         .navigationDestination(isPresented: $showChat) {
             if let chatConversation {
-                ChatScreen(conversation: chatConversation)
+                ChatView(conversation: chatConversation)
             }
         }
         .sheet(isPresented: $showShareCard) {

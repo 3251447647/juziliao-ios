@@ -142,12 +142,12 @@ struct GroupProfileView: View {
         }
         .navigationDestination(isPresented: $showChat) {
             if let openedConversation {
-                ChatScreen(conversation: openedConversation)
+                ChatView(conversation: openedConversation)
             }
         }
         .navigationDestination(isPresented: $showSupportChat) {
             if let supportConversation {
-                ChatScreen(conversation: supportConversation)
+                ChatView(conversation: supportConversation)
             }
         }
         .sheet(isPresented: $showShare) {

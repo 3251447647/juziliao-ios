@@ -96,7 +96,7 @@ struct GroupListView: View {
         }
         .navigationDestination(isPresented: $showChat) {
             if let conversation = openedConversation {
-                ChatScreen(conversation: conversation)
+                ChatView(conversation: conversation)
             }
         }
         .navigationDestination(isPresented: $showCreateGroup) {

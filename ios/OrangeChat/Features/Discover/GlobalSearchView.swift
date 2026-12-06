@@ -178,7 +178,7 @@ struct GlobalSearchView: View {
         .ocHidesTabBar()
         .navigationDestination(isPresented: $showChat) {
             if let chatConversation {
-                ChatScreen(conversation: chatConversation)
+                ChatView(conversation: chatConversation)
             }
         }
         .navigationDestination(isPresented: $showProfile) {
