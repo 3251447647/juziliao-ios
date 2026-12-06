@@ -116,7 +116,7 @@ struct FavoriteDetailView: View {
         }
         .navigationDestination(isPresented: $showChat) {
             if let chatConversation {
-                ChatView(conversation: chatConversation)
+                ChatScreen(conversation: chatConversation)
             }
         }
         .confirmationDialog(

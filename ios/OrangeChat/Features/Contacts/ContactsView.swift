@@ -125,7 +125,7 @@ struct ContactsView: View {
         }
         .navigationDestination(isPresented: $showChat) {
             if let conversation = openedConversation {
-                ChatView(conversation: conversation)
+                ChatScreen(conversation: conversation)
             }
         }
         .sheet(item: $groupNameDialog) { dialog in

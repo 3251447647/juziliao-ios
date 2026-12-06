@@ -222,7 +222,7 @@ struct ChatInfoView: View {
         }
         .navigationDestination(isPresented: $showSupportChat) {
             if let conversation = supportConversation {
-                ChatView(conversation: conversation)
+                ChatScreen(conversation: conversation)
             }
         }
         .task {
