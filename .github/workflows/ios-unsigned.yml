@@ -8,6 +8,11 @@ on:
       - "ios/**"
       - ".github/workflows/ios-unsigned.yml"
 
+# 同一分支只跑一个构建，新的直接取消旧的，避免排队等待。
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-latest
@@ -15,19 +20,56 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Setup XcodeGen
+        id: xcodegen
+        uses: actions/cache@v4
+        with:
+          path: ./xcodegen-bin
+          key: xcodegen-2.42.0
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Download XcodeGen if not cached
+        if: steps.xcodegen.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p xcodegen-bin
+          curl -fsSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
+          unzip -q xcodegen.zip -d xcodegen-tmp
+          find xcodegen-tmp -type f -name xcodegen -exec cp {} xcodegen-bin/ \;
+          chmod +x xcodegen-bin/xcodegen
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          ./xcodegen-bin/xcodegen --version
 
       - name: Generate Xcode project
         working-directory: ios
-        run: xcodegen generate
+        run: ../xcodegen-bin/xcodegen generate
+
+      - name: Cache Swift packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/org.swift.swiftpm
+            ios/OrangeChat.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+            .spm-cache
+          key: spm-${{ hashFiles('ios/project.yml') }}
+          restore-keys: spm-
 
       - name: Resolve Swift packages
         working-directory: ios
-        run: xcodebuild -resolvePackageDependencies -project OrangeChat.xcodeproj -scheme OrangeChat
+        run: xcodebuild -resolvePackageDependencies -project OrangeChat.xcodeproj -scheme OrangeChat -clonedSourcePackagesDirPath ../.spm-cache
+
+      - name: Cache build products
+        uses: actions/cache@v4
+        with:
+          path: |
+            ios/build
+          key: dd-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}-${{ github.sha }}
+          restore-keys: |
+            dd-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}-
+            dd-${{ runner.os }}-
 
       - name: Build unsigned app
         working-directory: ios
@@ -39,11 +81,14 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            -clonedSourcePackagesDirPath ../.spm-cache \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
-            ONLY_ACTIVE_ARCH=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             build
 
       - name: Package unsigned IPA
@@ -70,3 +115,4 @@ jobs:
           name: Juziliao-unsigned-ipa
           path: ios/Juziliao-*-unsigned.ipa
           if-no-files-found: error
+          compression-level: 0
