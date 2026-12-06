@@ -173,7 +173,7 @@ struct ContactGroupDetailView: View {
 
     private var editorCard: some View {
         OCSectionCard {
-            HStack {
+            HStack(spacing: 10) {
                 Text("选择好友")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(OCTheme.text)
@@ -181,7 +181,20 @@ struct ContactGroupDetailView: View {
                 Text("已选 \(selectedIds.count) 人")
                     .font(.system(size: 12))
                     .foregroundColor(OCTheme.secondaryText)
+                Button("全选") {
+                    selectedIds = Set(sortedFriends.map { $0.user.id })
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(OCTheme.primary)
+                .disabled(sortedFriends.isEmpty)
+                Button("清空") {
+                    selectedIds = []
+                }
+                .font(.system(size: 12))
+                .foregroundColor(OCTheme.secondaryText)
+                .disabled(selectedIds.isEmpty)
             }
+            .buttonStyle(.plain)
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
 

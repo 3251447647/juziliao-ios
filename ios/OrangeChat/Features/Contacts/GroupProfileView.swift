@@ -16,6 +16,7 @@ struct GroupProfileView: View {
     @State private var errorText: String?
 
     @State private var showShare = false
+    @State private var showInvite = false
     @State private var showReportAlert = false
     @State private var reportReason = ""
     @State private var reporting = false
@@ -87,6 +88,7 @@ struct GroupProfileView: View {
                         headerCard(detail)
                         descriptionCard(detail.group)
                         memberStatsCard(detail)
+                        shareCard
                         infoCard(detail)
                     }
                 }
@@ -150,6 +152,19 @@ struct GroupProfileView: View {
         .sheet(isPresented: $showShare) {
             GroupShareView(groupId: groupId) { sent in
                 app.showToast("已分享给 \(sent) 位好友")
+            }
+        }
+        .sheet(isPresented: $showInvite) {
+            InviteMembersView(
+                groupId: groupId,
+                existingMemberIds: Set((detail?.members ?? []).map { $0.user.id })
+            ) { response in
+                if var current = detail {
+                    current.group = response.group
+                    current.members = response.members
+                    detail = current
+                }
+                app.showToast("已邀请新成员")
             }
         }
         .alert("举报群聊", isPresented: $showReportAlert) {
@@ -391,6 +406,40 @@ struct GroupProfileView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - 群二维码 / 邀请成员
+
+    private var shareCard: some View {
+        OCSectionCard {
+            VStack(spacing: 0) {
+                NavigationLink {
+                    GroupQrView(groupId: groupId)
+                } label: {
+                    OCMenuRow(
+                        icon: "qrcode",
+                        title: "群二维码",
+                        subtitle: "扫码加入群聊，可保存群名片"
+                    )
+                }
+                .buttonStyle(.plain)
+
+                if !membersHiddenForMe {
+                    OCRowDivider(leading: 14)
+
+                    Button {
+                        showInvite = true
+                    } label: {
+                        OCMenuRow(
+                            icon: "person.badge.plus",
+                            title: "邀请成员",
+                            subtitle: "从好友中选择并发送邀请"
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 

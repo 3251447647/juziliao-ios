@@ -3,8 +3,8 @@ import Foundation
 import PhotosUI
 import UIKit
 
-/// 群资料编辑：群头像、群名称、群简介、群公告、可被搜索开关。
-/// 仅群主可修改头像 / 名称 / 简介 / 搜索开关；管理员只能编辑群公告，其余字段只读。
+/// 群资料编辑：群头像、群名称、群简介、可被搜索开关。公告统一走独立的 GroupNoticeView。
+/// 仅群主可修改这些字段；管理员进入后只能查看，需引导到群公告页编辑公告。
 @MainActor
 struct GroupProfileEditView: View {
     let groupId: Int
@@ -20,7 +20,6 @@ struct GroupProfileEditView: View {
 
     @State private var name = ""
     @State private var groupDescription = ""
-    @State private var notice = ""
     @State private var searchable = true
     @State private var avatarURL = ""
     @State private var localAvatar: UIImage?
@@ -49,7 +48,7 @@ struct GroupProfileEditView: View {
     }
 
     private var canSave: Bool {
-        (isOwner || isAdmin) && !loading && !saving && !uploadingAvatar
+        isOwner && !loading && !saving && !uploadingAvatar
     }
 
     var body: some View {
@@ -67,7 +66,6 @@ struct GroupProfileEditView: View {
                     avatarCard
                     nameCard
                     descriptionCard
-                    noticeCard
                     searchableCard
                     if !isOwner {
                         permissionHint
@@ -82,7 +80,7 @@ struct GroupProfileEditView: View {
         .ocNavigationTitle("编辑群资料")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                if isOwner || isAdmin {
+                if isOwner {
                     Button(saving ? "保存中…" : "保存") {
                         save()
                     }
@@ -226,25 +224,6 @@ struct GroupProfileEditView: View {
         }
     }
 
-    private var noticeCard: some View {
-        OCSectionCard {
-            VStack(alignment: .leading, spacing: 8) {
-                fieldTitle("群公告", limit: 500, count: notice.count)
-                TextField("暂无群公告", text: $notice, axis: .vertical)
-                    .font(.system(size: 15))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(3...8)
-                    .disabled(!(isOwner || isAdmin))
-                    .onChange(of: notice) { value in
-                        if value.count > 500 {
-                            notice = String(value.prefix(500))
-                        }
-                    }
-            }
-            .padding(16)
-        }
-    }
-
     private var searchableCard: some View {
         OCSectionCard {
             VStack(spacing: 0) {
@@ -273,7 +252,7 @@ struct GroupProfileEditView: View {
         HStack(spacing: 6) {
             Image(systemName: "info.circle")
                 .font(.system(size: 11, weight: .semibold))
-            Text(isAdmin ? "仅群主可修改群头像、群名称、群简介和搜索设置，你可以编辑群公告。" : "仅群主或管理员可编辑群资料。")
+            Text(isAdmin ? "仅群主可修改群头像、群名称、群简介和搜索设置；群公告请在群公告页编辑。" : "仅群主或管理员可编辑群资料。")
                 .font(.system(size: 11.5))
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -300,7 +279,6 @@ struct GroupProfileEditView: View {
         guard !saving, canSave else { return }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDescription = groupDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedNotice = notice.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if isOwner && trimmedName.isEmpty {
             app.showToast("群名称不能为空")
@@ -308,10 +286,6 @@ struct GroupProfileEditView: View {
         }
         if isOwner && trimmedDescription.count > 200 {
             app.showToast("群简介不能超过 200 字")
-            return
-        }
-        if trimmedNotice.count > 500 {
-            app.showToast("群公告不能超过 500 字")
             return
         }
 
@@ -324,7 +298,6 @@ struct GroupProfileEditView: View {
                     name: isOwner ? trimmedName : nil,
                     avatar: isOwner ? avatarURL : nil,
                     description: isOwner ? trimmedDescription : nil,
-                    notice: (isOwner || isAdmin) ? trimmedNotice : nil,
                     searchable: isOwner ? searchable : nil
                 )
                 apply(response.group)
@@ -345,7 +318,6 @@ struct GroupProfileEditView: View {
         }
         name = updated.name
         groupDescription = updated.descriptionText
-        notice = (updated.notice ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         searchable = updated.isSearchable
         avatarURL = updated.avatar ?? ""
         localAvatar = nil
@@ -410,7 +382,6 @@ struct GroupProfileEditView: View {
             if !loaded {
                 name = response.group.name
                 groupDescription = response.group.descriptionText
-                notice = (response.group.notice ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 searchable = response.group.isSearchable
                 avatarURL = response.group.avatar ?? ""
                 loaded = true

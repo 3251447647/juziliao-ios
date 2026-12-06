@@ -165,6 +165,12 @@ struct AddFriendView: View {
                         Text("橘子号 \(user.orangeNumber)")
                             .font(.system(size: 12))
                             .foregroundColor(OCTheme.secondaryText)
+                        if let hint = addModeHint(user, isFriend: alreadyFriend, isPending: pending) {
+                            Text(hint)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(blocked ? OCTheme.danger : OCTheme.secondaryText)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 .contentShape(Rectangle())
@@ -288,6 +294,21 @@ struct AddFriendView: View {
         users[index].friendQuestion = detail.friendQuestion
         if let isFriend = detail.isFriend { users[index].isFriend = isFriend }
         if let pending = detail.requestPending { users[index].requestPending = pending }
+    }
+
+    /// 搜索结果行的加好友方式提示：直接复用搜索返回的字段，不再预取用户详情。
+    private func addModeHint(_ user: User, isFriend: Bool, isPending: Bool) -> String? {
+        guard !isFriend, !isPending else { return nil }
+        if user.friendRequestsBlocked == true { return "已被禁止" }
+        guard let mode = user.friendAddMode else { return nil }
+        switch normalizedMode(mode) {
+        case "question":
+            return "需要回答问题"
+        case "verify", "confirm":
+            return "需要验证"
+        default:
+            return "可直接添加"
+        }
     }
 
     private func normalizedMode(_ value: String?) -> String {

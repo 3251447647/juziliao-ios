@@ -862,6 +862,12 @@ struct ChatView: View {
             }
             .onChange(of: inputText) { (value: String) in
                 updateMentionPanel(value)
+                // 输入即落盘：空白等同无草稿，避免会话列表出现空的「[草稿]」。
+                if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ChatDrafts.clear(conversationId: conversation.id)
+                } else {
+                    ChatDrafts.set(value, conversationId: conversation.id)
+                }
             }
             .onAppear {
                 CrashReporter.mark("ChatView.onAppear id=\(conversation.id)")
@@ -877,8 +883,13 @@ struct ChatView: View {
                 } else {
                     didAppearOnce = true
                 }
+                restoreDraftIfNeeded()
             }
             .onDisappear {
+                // 返回/离开时再保存一次，避免输入后立刻返回导致草稿未落盘。
+                if !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ChatDrafts.set(inputText, conversationId: conversation.id)
+                }
                 if app.currentChatId == conversation.id {
                     app.currentChatId = nil
                 }
@@ -1752,6 +1763,16 @@ struct ChatView: View {
         mentionFilter = suffix
         mentionPanelVisible = true
         loadMentionCandidatesIfNeeded()
+    }
+
+    /// 进入会话（含从下级页面返回）时回填未发送的草稿；TextField 拿到文本后聚焦，光标自然落在末尾。
+    private func restoreDraftIfNeeded() {
+        guard inputText.isEmpty,
+              let draft = ChatDrafts.get(conversationId: conversation.id) else { return }
+        inputText = draft
+        Task { @MainActor in
+            inputFocused = true
+        }
     }
 
     private func closeMentionPanel() {
@@ -3510,6 +3531,7 @@ struct ChatView: View {
         let height = max(0, sticker.height)
         let reply = replyTarget.flatMap { replyContext(for: $0) }
         replyTarget = nil
+        ChatDrafts.clear(conversationId: conversation.id)
         let local = ChatMessage(
             localId: UUID().uuidString,
             serverId: nil,
@@ -3837,6 +3859,7 @@ struct ChatView: View {
         let reply = replyTarget.flatMap { replyContext(for: $0) }
         inputText = ""
         replyTarget = nil
+        ChatDrafts.clear(conversationId: conversation.id)
         let local = ChatMessage(
             localId: UUID().uuidString,
             serverId: nil,
@@ -3904,6 +3927,7 @@ struct ChatView: View {
         let reply = replyTarget.flatMap { replyContext(for: $0) }
         inputText = ""
         replyTarget = nil
+        ChatDrafts.clear(conversationId: conversation.id)
         let local = ChatMessage(
             localId: UUID().uuidString,
             serverId: nil,
@@ -3941,6 +3965,7 @@ struct ChatView: View {
         let pixelHeight = size.height > 0 ? Int(size.height.rounded()) : nil
         let reply = replyTarget.flatMap { replyContext(for: $0) }
         replyTarget = nil
+        ChatDrafts.clear(conversationId: conversation.id)
         let local = ChatMessage(
             localId: UUID().uuidString,
             serverId: nil,
@@ -4012,6 +4037,7 @@ struct ChatView: View {
         guard ensureCanSend() else { return }
         let reply = replyTarget.flatMap { replyContext(for: $0) }
         replyTarget = nil
+        ChatDrafts.clear(conversationId: conversation.id)
         let local = ChatMessage(
             localId: UUID().uuidString,
             serverId: nil,
@@ -4043,6 +4069,7 @@ struct ChatView: View {
         }
         let reply = replyTarget.flatMap { replyContext(for: $0) }
         replyTarget = nil
+        ChatDrafts.clear(conversationId: conversation.id)
         let local = ChatMessage(
             localId: UUID().uuidString,
             serverId: nil,

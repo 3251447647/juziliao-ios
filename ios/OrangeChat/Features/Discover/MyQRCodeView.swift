@@ -12,11 +12,8 @@ struct MyQRCodeView: View {
     @State private var photoPermissionDenied = false
     @State private var saving = false
     @State private var avatarImage: UIImage?
-
-    private var qrImage: UIImage? {
-        guard let id = app.me?.id else { return nil }
-        return QRCodeGenerator.image(text: "juziliao://user/\(id)", size: 520)
-    }
+    /// 720px 二维码生成开销较大，缓存到 state，避免每次 body 重算。
+    @State private var qrImage: UIImage?
 
     private var displayName: String {
         app.me?.displayName ?? "橘子用户"
@@ -24,6 +21,14 @@ struct MyQRCodeView: View {
 
     private var orangeNumber: String {
         app.me?.orangeNumber ?? ""
+    }
+
+    private var vipLevel: Int {
+        app.me?.effectiveVipLevel ?? 0
+    }
+
+    private var isPretty: Bool {
+        app.me?.isPretty ?? false
     }
 
     var body: some View {
@@ -34,7 +39,9 @@ struct MyQRCodeView: View {
                         name: displayName,
                         avatar: avatarImage,
                         qrImage: qrImage,
-                        orangeNumber: orangeNumber
+                        orangeNumber: orangeNumber,
+                        vipLevel: vipLevel,
+                        isPretty: isPretty
                     )
                     .shadow(color: Color.black.opacity(0.08), radius: 16, x: 0, y: 8)
                     .padding(.top, 8)
@@ -63,6 +70,13 @@ struct MyQRCodeView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("我的二维码")
+        .task(id: app.me?.id) {
+            guard let id = app.me?.id else {
+                qrImage = nil
+                return
+            }
+            qrImage = QRCodeGenerator.image(text: "juziliao://user/\(id)", size: 720)
+        }
         .task(id: app.me?.avatar) {
             if let url = Endpoints.mediaURL(app.me?.avatar) {
                 avatarImage = await ImageCache.shared.image(for: url, maxPixelSize: 192)
@@ -93,7 +107,9 @@ struct MyQRCodeView: View {
             name: user.displayName,
             avatar: avatarImage,
             qrImage: qrImage,
-            orangeNumber: user.orangeNumber
+            orangeNumber: user.orangeNumber,
+            vipLevel: user.effectiveVipLevel,
+            isPretty: user.isPretty
         )
         .environment(\.colorScheme, .light)
 
@@ -135,12 +151,14 @@ struct MyQRCodeView: View {
     }
 }
 
-/// 个人名片卡片：头像 + 昵称 + 橘子号 + 二维码 + 橘子聊标识，导出时保持浅色。
+/// 个人名片卡片：头像 + 昵称 + 会员/靓号徽章 + 橘子号 + 二维码 + 橘子聊标识，导出时保持浅色。
 struct MyQrCardView: View {
     let name: String
     let avatar: UIImage?
     let qrImage: UIImage?
     let orangeNumber: String
+    var vipLevel: Int = 0
+    var isPretty: Bool = false
 
     private var numberText: String {
         let value = orangeNumber.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -159,6 +177,18 @@ struct MyQrCardView: View {
                     .foregroundColor(Color(hex: 0x1C1C1E))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
+
+                if vipLevel > 0 || isPretty {
+                    HStack(spacing: 4) {
+                        if vipLevel > 0 {
+                            OCVipBadge(level: vipLevel, height: 15, animated: false, shimmer: false)
+                        }
+                        if isPretty {
+                            OCPersonalPrettyBadge(number: orangeNumber, height: 15, animated: false)
+                        }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
 
                 Text(numberText)
                     .font(.system(size: 10, weight: .medium))

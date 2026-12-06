@@ -282,7 +282,7 @@ struct GroupManageView: View {
                     OCMenuRow(
                         icon: "pencil",
                         title: "群名称 / 头像 / 简介",
-                        subtitle: isOwner ? "编辑群资料与搜索设置" : "管理员可编辑群公告"
+                        subtitle: isOwner ? "编辑群资料与搜索设置" : "仅群主可编辑群资料"
                     )
                 }
                 .buttonStyle(.plain)

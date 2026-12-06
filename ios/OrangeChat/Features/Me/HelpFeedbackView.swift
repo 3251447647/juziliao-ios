@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import Darwin
 import PhotosUI
 import UIKit
 
@@ -87,6 +88,46 @@ struct HelpFeedbackView: View {
 
     private var trimmedContent: String {
         content.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - 反馈邮件预填
+
+    private var deviceModelText: String {
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let machine = withUnsafeBytes(of: &systemInfo.machine) { raw -> String in
+            let bytes = raw.prefix(while: { $0 != 0 })
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        return machine.isEmpty ? UIDevice.current.model : machine
+    }
+
+    private var mailSubject: String {
+        orangeNumber.isEmpty ? "橘子聊问题反馈" : "橘子聊问题反馈（橘子号 \(orangeNumber)）"
+    }
+
+    private var mailBody: String {
+        var lines = [
+            "问题描述：",
+            "",
+            "",
+            "————",
+            "App 版本：\(AppInfo.versionLine)",
+            "系统版本：\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)",
+            "机型：\(deviceModelText)"
+        ]
+        if !orangeNumber.isEmpty {
+            lines.append("橘子号：\(orangeNumber)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func feedbackMailURL() -> URL? {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=?#%+\n\r")
+        let subject = mailSubject.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        let body = mailBody.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        return URL(string: "mailto:\(feedbackEmail)?subject=\(subject)&body=\(body)")
     }
 
     private var canSubmit: Bool {
@@ -625,7 +666,7 @@ struct HelpFeedbackView: View {
     }
 
     private func openFeedbackEmail() {
-        guard let url = URL(string: "mailto:\(feedbackEmail)") else { return }
+        guard let url = feedbackMailURL() else { return }
         openURL(url) { accepted in
             guard !accepted else { return }
             Task { @MainActor in
