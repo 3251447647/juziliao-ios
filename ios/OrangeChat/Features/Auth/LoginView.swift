@@ -35,12 +35,18 @@ struct LoginView: View {
 
                     VStack(spacing: 14) {
                         OCInputField(
-                            placeholder: "账号 / 橘子号 / 邮箱",
+                            placeholder: "橘子号或邮箱",
                             text: $account,
                             keyboard: .asciiCapable,
                             contentType: .username,
                             submitLabel: .next
                         )
+                        .onChange(of: account) { value in
+                            errorText = nil
+                            if value.count > 120 {
+                                account = String(value.prefix(120))
+                            }
+                        }
 
                         OCInputField(
                             placeholder: "请输入密码",
@@ -50,6 +56,9 @@ struct LoginView: View {
                             submitLabel: .go,
                             onSubmit: { submit() }
                         )
+                        .onChange(of: password) { _ in
+                            errorText = nil
+                        }
 
                         HStack {
                             Spacer(minLength: 0)
@@ -143,7 +152,7 @@ struct LoginView: View {
         guard !loading else { return }
         let accountValue = account.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !accountValue.isEmpty else {
-            errorText = "请输入账号、橘子号或邮箱"
+            errorText = "请输入橘子号或邮箱"
             return
         }
         guard !password.isEmpty else {

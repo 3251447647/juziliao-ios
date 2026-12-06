@@ -15,6 +15,7 @@ struct WalletView: View {
     @State private var withdrawalsLoading = false
     @State private var withdrawalsError: String?
     @State private var showWithdrawSheet = false
+    @State private var showPaymentPasswordSetup = false
 
     @State private var transactionPage = 0
     private let pageSize = 10
@@ -72,6 +73,29 @@ struct WalletView: View {
         app.publicConfig?.withdrawEnabled == true
     }
 
+    private struct MonthStats {
+        let income: Int
+        let expense: Int
+    }
+
+    /// 服务端只给最近 50 条流水：只有能确认覆盖到本月之前时才统计，避免展示不完整金额。
+    private var monthStats: MonthStats? {
+        let items = wallet?.items ?? []
+        guard !items.isEmpty else { return nil }
+        let calendar = Calendar.current
+        guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) else {
+            return nil
+        }
+        let monthStartMillis = Int64(monthStart.timeIntervalSince1970 * 1000)
+        let oldest = items.map(\.createdAt).min() ?? 0
+        guard items.count < 50 || oldest < monthStartMillis else { return nil }
+        let monthItems = items.filter { $0.createdAt >= monthStartMillis }
+        let income = monthItems.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }
+        let expense = -monthItems.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount }
+        guard income > 0 || expense > 0 else { return nil }
+        return MonthStats(income: income, expense: expense)
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -79,6 +103,11 @@ struct WalletView: View {
                     balanceHeader
                         .padding(.top, 14)
                         .id(walletTopID)
+
+                    if let monthStats {
+                        monthStatsCard(monthStats)
+                            .padding(.horizontal, 16)
+                    }
 
                     if loading && wallet == nil {
                         OCLoadingView()
@@ -112,7 +141,15 @@ struct WalletView: View {
             await load(showLoading: wallet == nil)
         }
         .sheet(isPresented: $showWithdrawSheet) {
-            WithdrawSheet(balance: coins) {
+            WithdrawSheet(
+                balance: coins,
+                onPaymentPasswordNeeded: {
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        showPaymentPasswordSetup = true
+                    }
+                }
+            ) {
                 Task { await load() }
             }
             .environmentObject(app)
@@ -122,6 +159,9 @@ struct WalletView: View {
                 Task { await load() }
             }
             .environmentObject(app)
+        }
+        .navigationDestination(isPresented: $showPaymentPasswordSetup) {
+            EditProfileView(initialAccountSheet: .paymentPassword)
         }
         .onChange(of: showRecharge) { shown in
             if !shown {
@@ -169,7 +209,11 @@ struct WalletView: View {
                         }
                         if withdrawEnabled {
                             balanceAction(icon: "arrow.up.circle.fill", title: "提现") {
-                                showWithdrawSheet = true
+                                if app.me?.hasPaymentPasswordSet ?? false {
+                                    showWithdrawSheet = true
+                                } else {
+                                    showPaymentPasswordSetup = true
+                                }
                             }
                         }
                     }
@@ -484,15 +528,16 @@ struct WalletView: View {
 
     private func transactionRow(_ transaction: WalletTransaction) -> some View {
         let sign = transaction.amount >= 0 ? "+" : ""
-        let tint = transaction.isIncome ? OCTheme.gold : OCTheme.danger
+        let visual = transactionVisual(transaction.type)
+        let amountTint = transaction.amount >= 0 ? OCTheme.online : OCTheme.text
         return HStack(spacing: 12) {
             ZStack {
                 Circle()
-                    .fill(tint.opacity(0.12))
+                    .fill(visual.tint.opacity(0.12))
                     .frame(width: 36, height: 36)
-                Image(systemName: transaction.isIncome ? "plus" : "minus")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(tint)
+                Image(systemName: visual.icon)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(visual.tint)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(transaction.title.isEmpty ? transaction.type : transaction.title)
@@ -504,12 +549,63 @@ struct WalletView: View {
                     .foregroundColor(OCTheme.secondaryText)
             }
             Spacer()
-            Text("\(sign)\(transaction.amount)")
+            Text("\(sign)\(Format.coins(abs(transaction.amount)))")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(tint)
+                .foregroundColor(amountTint)
         }
         .padding(.horizontal, 16)
         .frame(height: 62)
+    }
+
+    /// 与安卓账单一致：按流水类型给图标与颜色，未知类型回退到通用橘子币图标。
+    private func transactionVisual(_ type: String) -> (icon: String, tint: Color) {
+        switch type {
+        case "checkin": return ("checkmark.circle.fill", OCTheme.gold)
+        case "recharge": return ("wallet.pass.fill", OCTheme.online)
+        case "vip": return ("crown.fill", OCTheme.gold)
+        case "pretty_id": return ("diamond.fill", OCTheme.primary)
+        case "gift": return ("gift.fill", OCTheme.primary)
+        case "red_packet", "red_packet_claim", "red_packet_refund":
+            return ("envelope.fill", OCTheme.danger)
+        case "transfer", "transfer_accept", "transfer_refund":
+            return ("arrow.left.arrow.right", OCTheme.primary)
+        case "withdraw_hold", "withdraw_refund":
+            return ("arrow.up.circle.fill", OCTheme.primary)
+        default: return ("creditcard.fill", OCTheme.primary)
+        }
+    }
+
+    private func monthStatsCard(_ stats: MonthStats) -> some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 4) {
+                Text("本月收入")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(OCTheme.secondaryText)
+                Text(stats.income == 0 ? "0" : "+\(Format.coins(stats.income))")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundColor(OCTheme.online)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(width: 0.5, height: 30)
+
+            VStack(spacing: 4) {
+                Text("本月支出")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(OCTheme.secondaryText)
+                Text(stats.expense == 0 ? "0" : "-\(Format.coins(stats.expense))")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.vertical, 14)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: - 数据
@@ -657,6 +753,7 @@ struct WalletView: View {
 @MainActor
 private struct WithdrawSheet: View {
     let balance: Int
+    let onPaymentPasswordNeeded: () -> Void
     let onSubmitted: () -> Void
 
     @EnvironmentObject private var app: AppState
@@ -998,6 +1095,11 @@ private struct WithdrawSheet: View {
                 dismiss()
                 app.showToast("提现申请已提交，等待审核")
             } catch let error as ApiError {
+                if error.code == "PAYMENT_PASSWORD_NOT_SET" {
+                    dismiss()
+                    onPaymentPasswordNeeded()
+                    return
+                }
                 errorText = error.message
             } catch {
                 errorText = "网络异常，请稍后重试"

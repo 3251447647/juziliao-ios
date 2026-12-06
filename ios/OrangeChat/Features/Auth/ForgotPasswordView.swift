@@ -22,9 +22,21 @@ struct ForgotPasswordView: View {
     @State private var countdown = 0
     @State private var countdownTask: Task<Void, Never>?
 
-    /// 仅当公共配置明确关闭邮箱验证时停用找回入口，配置未加载时按可用处理。
+    /// 配置三态：加载中不提示「未开启」，避免把未加载当成已关闭。
+    private enum EmailVerificationState: Equatable {
+        case loading
+        case enabled
+        case disabled
+    }
+
+    private var emailVerificationState: EmailVerificationState {
+        guard app.publicConfig != nil else { return .loading }
+        return app.publicConfig?.emailVerificationEnabled == true ? .enabled : .disabled
+    }
+
+    /// 仅当公共配置明确开启邮箱验证时允许找回。
     private var emailVerificationEnabled: Bool {
-        app.publicConfig?.emailVerificationEnabled != false
+        emailVerificationState == .enabled
     }
 
     private var emailServiceAvailable: Bool {
@@ -51,7 +63,12 @@ struct ForgotPasswordView: View {
                 .padding(.top, 24)
                 .padding(.bottom, 12)
 
-                if !emailVerificationEnabled {
+                if emailVerificationState == .loading {
+                    noticeBanner(
+                        icon: "clock.fill",
+                        text: "正在加载邮箱验证配置…"
+                    )
+                } else if emailVerificationState == .disabled {
                     noticeBanner(
                         icon: "exclamationmark.circle.fill",
                         text: "当前未开启邮箱验证，请联系客服找回密码"
@@ -68,6 +85,9 @@ struct ForgotPasswordView: View {
                             submitLabel: .next
                         )
                     }
+                    .onChange(of: email) { _ in
+                        emailError = nil
+                    }
 
                     HStack(alignment: .top, spacing: 10) {
                         inputBlock(error: emailCodeError) {
@@ -79,6 +99,7 @@ struct ForgotPasswordView: View {
                                 submitLabel: .next
                             )
                             .onChange(of: emailCode) { value in
+                                emailCodeError = nil
                                 let digits = String(value.filter { $0.isNumber }.prefix(6))
                                 if digits != value {
                                     emailCode = digits
@@ -129,6 +150,12 @@ struct ForgotPasswordView: View {
                             submitLabel: .next
                         )
                     }
+                    .onChange(of: password) { value in
+                        passwordError = nil
+                        if value.count > 32 {
+                            password = String(value.prefix(32))
+                        }
+                    }
 
                     inputBlock(error: confirmError) {
                         OCInputField(
@@ -139,6 +166,12 @@ struct ForgotPasswordView: View {
                             submitLabel: .done,
                             onSubmit: { submit() }
                         )
+                    }
+                    .onChange(of: confirmPassword) { value in
+                        confirmError = nil
+                        if value.count > 32 {
+                            confirmPassword = String(value.prefix(32))
+                        }
                     }
 
                     OCPrimaryButton(
@@ -162,6 +195,15 @@ struct ForgotPasswordView: View {
         .toolbar(.visible, for: .navigationBar)
         .task {
             await app.loadPublicConfig(force: true)
+            // 首次拉取失败时保留「加载中」占位并重试一次，避免误显示「未开启」。
+            if app.publicConfig == nil {
+                do {
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                } catch {
+                    return
+                }
+                await app.loadPublicConfig(force: true)
+            }
         }
         .onDisappear {
             countdownTask?.cancel()
@@ -270,7 +312,7 @@ struct ForgotPasswordView: View {
         emailCodeError = InputCheck.emailCode(emailCode)
         passwordError = InputCheck.password(password)
         if confirmPassword != password {
-            confirmError = "两次输入的新密码不一致"
+            confirmError = "两次输入的密码不一致"
         } else if confirmPassword.isEmpty {
             confirmError = "请再次输入新密码"
         }

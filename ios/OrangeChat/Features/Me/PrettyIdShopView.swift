@@ -25,6 +25,7 @@ struct PrettyIdShopView: View {
     @State private var buyingId: String?
     @State private var showCreateGroup = false
     @State private var passwordTarget: PrettyIdOffer?
+    @State private var showPaymentPasswordSetup = false
     @State private var paymentPassword = ""
     @State private var passwordError: String?
     @State private var submittingPassword = false
@@ -191,6 +192,9 @@ struct PrettyIdShopView: View {
                 onCancel: { passwordTarget = nil },
                 onConfirm: { buy(offer) }
             )
+        }
+        .navigationDestination(isPresented: $showPaymentPasswordSetup) {
+            EditProfileView(initialAccountSheet: .paymentPassword)
         }
     }
 
@@ -733,8 +737,12 @@ struct PrettyIdShopView: View {
                     return
                 }
                 if error.code == "PAYMENT_PASSWORD_NOT_SET" {
-                    passwordError = "请先在「编辑资料 - 支付密码」中设置支付密码"
+                    passwordTarget = nil
                     buyingId = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        showPaymentPasswordSetup = true
+                    }
                     return
                 }
                 passwordTarget = nil
@@ -770,7 +778,11 @@ struct PrettyIdShopView: View {
     private func beginBuy(_ offer: PrettyIdOffer) {
         guard buyingId == nil else { return }
         guard app.me?.hasPaymentPasswordSet ?? false else {
-            app.showToast("请先在「编辑资料 - 支付密码」中设置支付密码")
+            // 等确认 alert 退场后再推「编辑资料 - 支付密码」，避免两个 presentation 冲突。
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                showPaymentPasswordSetup = true
+            }
             return
         }
         if targetType == "group", selectedGroup == nil {

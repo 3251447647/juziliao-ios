@@ -10,6 +10,8 @@ struct BlacklistView: View {
     @State private var loading = true
     @State private var errorText: String?
     @State private var unblockingId: Int?
+    @State private var unblockTarget: User?
+    @State private var showUnblockConfirm = false
 
     var body: some View {
         ScrollView {
@@ -62,6 +64,16 @@ struct BlacklistView: View {
         .task {
             await load(showLoading: true)
         }
+        .alert("解除黑名单", isPresented: $showUnblockConfirm, presenting: unblockTarget) { user in
+            Button("解除", role: .destructive) {
+                unblock(user)
+            }
+            Button("取消", role: .cancel) {
+                unblockTarget = nil
+            }
+        } message: { user in
+            Text("解除后，\(user.displayName) 可以重新给你发消息，也能看到你的朋友圈更新。")
+        }
     }
 
     private func row(_ user: User) -> some View {
@@ -87,7 +99,8 @@ struct BlacklistView: View {
             Spacer(minLength: 8)
 
             Button {
-                unblock(user)
+                unblockTarget = user
+                showUnblockConfirm = true
             } label: {
                 Text(unblockingId == user.id ? "解除中…" : "解除")
                     .font(.system(size: 13, weight: .medium))
@@ -133,6 +146,7 @@ struct BlacklistView: View {
             do {
                 let _: EmptyResponse = try await APIClient.shared.unblockUser(userId: user.id)
                 users.removeAll(where: { $0.id == user.id })
+                unblockTarget = nil
                 app.showToast("已解除黑名单")
             } catch {
                 app.showToast((error as? ApiError)?.message ?? "解除失败")

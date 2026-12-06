@@ -149,11 +149,15 @@ struct AccountSwitchView: View {
     }
 
     private func accountLine(_ account: AccountSession) -> String {
+        let orangeId = (account.orangeId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !orangeId.isEmpty {
+            return "橘子号 \(orangeId)"
+        }
         let value = (account.account ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if value.isEmpty {
-            return "橘子号 \(account.userId)"
+            return "橘子号未同步"
         }
-        return "账号 \(value)"
+        return "账号 \(value) · 橘子号未同步"
     }
 
     private func switchTo(_ account: AccountSession) {
@@ -175,7 +179,7 @@ struct AccountSwitchView: View {
         guard !busy else { return }
         adding = true
         Task {
-            await app.logout()
+            await app.logout(clearLocalData: false)
             adding = false
             dismiss()
         }

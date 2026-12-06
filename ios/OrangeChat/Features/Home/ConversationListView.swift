@@ -18,6 +18,8 @@ struct ConversationListView: View {
     @State private var markingAllRead = false
     @State private var pendingDelete: Conversation?
     @State private var longPressedConversation: Conversation?
+    @State private var drafts: [Int: String] = [:]
+    @State private var lastLongPressAt = Date.distantPast
     @State private var initialLoadFinished = false
     @State private var notificationDenied = false
     @State private var notificationBannerDismissed = false
@@ -223,6 +225,10 @@ struct ConversationListView: View {
             guard phase == .active else { return }
             Task { await refreshNotificationPermission() }
             app.ensureRealtime()
+            drafts = ChatDrafts.all()
+        }
+        .onAppear {
+            drafts = ChatDrafts.all()
         }
         .sheet(isPresented: $showAnnouncementDetail) {
             AnnouncementDetailSheet(text: announcementText)
@@ -392,17 +398,27 @@ struct ConversationListView: View {
 
     private func conversationRow(_ conversation: Conversation) -> some View {
         Button {
+            // 长按弹菜单后，可能仍会有一次点击回调；用菜单状态与时间窗双重拦住，避免误进聊天。
+            guard longPressedConversation == nil,
+                  Date().timeIntervalSince(lastLongPressAt) > 0.6 else { return }
+            CrashReporter.mark("tapConversation id=\(conversation.id) type=\(conversation.type)")
             openedConversation = conversation
             showChat = true
         } label: {
-            ConversationRow(conversation: conversation, currentUserId: app.me?.id ?? 0)
-                .background(conversation.isPinned ? OCTheme.pinnedBackground : OCTheme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            ConversationRow(
+                conversation: conversation,
+                currentUserId: app.me?.id ?? 0,
+                draft: drafts[conversation.id]
+            )
+            .background(conversation.isPinned ? OCTheme.pinnedBackground : OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(
+        // 高优先级长按先识别并取消按钮点击手势，保证长按只弹菜单。
+        .highPriorityGesture(
             LongPressGesture(minimumDuration: 0.45).onEnded { _ in
                 OCHaptics.impact(.medium)
+                lastLongPressAt = Date()
                 longPressedConversation = conversation
             }
         )
@@ -465,6 +481,18 @@ private struct AnnouncementDetailSheet: View {
 struct ConversationRow: View {
     let conversation: Conversation
     let currentUserId: Int
+    var draft: String? = nil
+
+    @EnvironmentObject private var app: AppState
+
+    /// 会话头像：优先用服务端下发的 avatar，缺失时按 peerId 从好友资料兜底。
+    private var avatarURL: String? {
+        let direct = (conversation.avatar ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !direct.isEmpty { return direct }
+        guard !conversation.isGroup, let peerId = conversation.peerId else { return nil }
+        let fallback = app.friends.first(where: { $0.user.id == peerId })?.user.avatar ?? ""
+        return fallback.isEmpty ? nil : fallback
+    }
 
     private var nameVipLevel: Int {
         conversation.isGroup ? 0 : conversation.effectivePeerVipLevel
@@ -482,7 +510,7 @@ struct ConversationRow: View {
     var body: some View {
         HStack(spacing: 12) {
             OCAvatar(
-                url: conversation.avatar,
+                url: avatarURL,
                 size: 50,
                 corner: 15,
                 name: conversation.title,
@@ -559,6 +587,16 @@ struct ConversationRow: View {
     }
 
     private var previewText: AttributedString {
+        let draftText = (draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !draftText.isEmpty {
+            // 草稿优先于最后一条消息，配色对齐 Android 的橙色草稿行。
+            var result = AttributedString("[草稿] ")
+            result.foregroundColor = OCTheme.primary
+            var body = AttributedString(draftText.replacingOccurrences(of: "\n", with: " "))
+            body.foregroundColor = OCTheme.primary
+            result.append(body)
+            return result
+        }
         let parts = Format.conversationPreviewParts(conversation, currentUserId: currentUserId)
         var result = AttributedString()
         if !parts.prefix.isEmpty {

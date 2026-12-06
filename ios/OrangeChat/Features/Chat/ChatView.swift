@@ -50,7 +50,7 @@ private func timeDivider(for row: ChatDisplayRow) -> String? {
     let ts = row.message.createdAt
     guard ts > 0 else { return nil }
     if let prev = row.previous?.createdAt, prev > 0 {
-        let gap = ts - prev
+        let gap = ts.subtractingReportingOverflow(prev).partialValue
         if gap > 0 && gap <= 5 * 60 * 1000 {
             let calendar = Calendar.current
             let prevDate = Date(timeIntervalSince1970: Double(prev) / 1000)
@@ -140,6 +140,21 @@ private enum ChatMessageAction: String, CaseIterable, Identifiable {
     }
 }
 
+/// 页内已读回执去重：ChatView 被重建（返回再进入、列表刷新）时 @State 会重置，
+/// 用进程内缓存按会话记住已上报的最大 serverId，避免重复发送或丢失已读。
+@MainActor
+private enum ChatReadReceiptStore {
+    private static var lastSent: [Int: Int] = [:]
+
+    static func value(for conversationId: Int) -> Int {
+        lastSent[conversationId] ?? 0
+    }
+
+    static func record(_ value: Int, for conversationId: Int) {
+        lastSent[conversationId] = value
+    }
+}
+
 @MainActor
 struct ChatView: View {
     let conversation: Conversation
@@ -168,11 +183,11 @@ struct ChatView: View {
     @State private var showPlus = false
     @State private var isVoiceMode = false
     @State private var voiceCancel = false
-    @State private var photoItem: PhotosPickerItem?
+    @State private var photoItems: [PhotosPickerItem] = []
     @State private var permissionAlertMessage: String?
     @State private var showPhotoPicker = false
     @State private var viewerItem: ImageViewerItem?
-    @State private var lastReadSent = 0
+    @State private var lastReadSent: Int
     @State private var didInitialScroll = false
     @State private var pinnedMessages: [Message] = []
     @State private var pendingScrollId: String?
@@ -241,6 +256,11 @@ struct ChatView: View {
 
     @StateObject private var recorder = VoiceRecorder()
     @FocusState private var inputFocused: Bool
+
+    init(conversation: Conversation) {
+        self.conversation = conversation
+        _lastReadSent = State(initialValue: ChatReadReceiptStore.value(for: conversation.id))
+    }
 
     let bottomID = "chat-bottom"
     let chatScrollSpace = "chat-scroll"
@@ -326,6 +346,13 @@ struct ChatView: View {
         isGroup && (groupAllMutedFromDetail ?? current.isAllMuted) && !isGroupManager
     }
 
+    /// 自己被单独禁言（groupMembers 中自己的 mutedUntil 未到期），群主/管理员不受限。
+    private var selfMutedBlocked: Bool {
+        guard isGroup, !isGroupManager, myId > 0 else { return false }
+        guard let member = groupMembers.first(where: { $0.user.id == myId }) else { return false }
+        return member.isMuted
+    }
+
     /// 群成员信息是否隐藏（群详情优先，旧会话字段兜底）。
     private var membersHiddenNow: Bool {
         isGroup && (membersHiddenFromDetail || current.isMembersHidden)
@@ -379,15 +406,22 @@ struct ChatView: View {
         return "会员已到期，群人数 \(progress) 已超出上限，请续费"
     }
 
-    /// 封禁 / 全员禁言均阻止发送。
+    /// 封禁 / 个人禁言 / 全员禁言均阻止发送。
     private var composerBlocked: Bool {
-        allMutedBlocked || groupBannedNow
+        groupBannedNow || selfMutedBlocked || allMutedBlocked
     }
 
     private var composerPlaceholder: String {
         if groupBannedNow { return "群聊已被封禁" }
+        if selfMutedBlocked { return "你已被禁言，暂时无法发言" }
         if allMutedBlocked { return "全员禁言中…" }
         return "发消息…"
+    }
+
+    private var composerBlockedHint: String {
+        if groupBannedNow { return "群聊已被封禁，无法发送消息" }
+        if selfMutedBlocked { return "你已被禁言，暂时无法发言" }
+        return "全员禁言中，仅群主或管理员可发言"
     }
 
     private var activeMeetingNow: ActiveMeeting? {
@@ -830,10 +864,11 @@ struct ChatView: View {
                 updateMentionPanel(value)
             }
             .onAppear {
+                CrashReporter.mark("ChatView.onAppear id=\(conversation.id)")
                 app.currentChatId = conversation.id
                 if !app.conversations.isEmpty,
                    !app.conversations.contains(where: { $0.id == conversation.id }) {
-                    dismiss()
+                    DispatchQueue.main.async { dismiss() }
                 }
                 if didAppearOnce {
                     if isGroup {
@@ -920,6 +955,18 @@ struct ChatView: View {
                 }
                 Task { await loadGroupMembers() }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .ocGroupMemberMuted)) { (notification: Notification) in
+                guard isGroup,
+                      let gid = notification.userInfo?["groupId"] as? Int,
+                      gid == current.groupId,
+                      let userId = notification.userInfo?["userId"] as? Int,
+                      let mutedUntil = notification.userInfo?["mutedUntil"] as? Int64 else { return }
+                if let index = groupMembers.firstIndex(where: { $0.user.id == userId }) {
+                    groupMembers[index].mutedUntil = mutedUntil
+                } else if userId == myId {
+                    Task { await loadGroupMembers() }
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .ocMessageUpdated)) { (notification: Notification) in
                 guard let id = notification.userInfo?["conversationId"] as? Int,
                       id == conversation.id,
@@ -956,6 +1003,14 @@ struct ChatView: View {
                         focusMessage(localId: localId)
                     } else if serverId > 0 {
                         jumpToMessage(serverId)
+                    } else if let localId {
+                        // 只有 localId 时也要等首屏缓存落地后再确认一次。
+                        await waitForInitialLoadIfNeeded()
+                        if let match = messages.first(where: { $0.localId == localId }) {
+                            focusMessage(localId: match.localId)
+                        } else {
+                            app.showToast("消息已不在当前聊天记录中")
+                        }
                     } else {
                         app.showToast("消息已不在当前聊天记录中")
                     }
@@ -993,34 +1048,16 @@ struct ChatView: View {
         chatRealtimeMore
             .photosPicker(
                 isPresented: $showPhotoPicker,
-                selection: $photoItem,
+                selection: $photoItems,
+                maxSelectionCount: 9,
                 matching: .any(of: [.images, .videos])
             )
-            .onChange(of: photoItem) { (newValue: PhotosPickerItem?) in
-                guard let newValue else { return }
+            .onChange(of: photoItems) { (newValues: [PhotosPickerItem]) in
+                guard !newValues.isEmpty else { return }
+                let items = newValues
                 Task { @MainActor in
-                    defer { photoItem = nil }
-                    let isVideo = newValue.supportedContentTypes.contains { $0.conforms(to: .movie) }
-                    do {
-                        guard let data = try await newValue.loadTransferable(type: Data.self) else {
-                            app.showToast(isVideo ? "视频读取失败" : "图片读取失败")
-                            return
-                        }
-                        if isVideo {
-                            guard data.count <= 50 * 1024 * 1024 else {
-                                app.showToast("视频不能超过 50MB")
-                                return
-                            }
-                            let videoType = newValue.supportedContentTypes.first { $0.conforms(to: .movie) }
-                            await sendVideo(data: data, fileExtension: videoType?.preferredFilenameExtension ?? "mp4")
-                        } else if let image = UIImage(data: data) {
-                            sendImage(image)
-                        } else {
-                            app.showToast("图片读取失败")
-                        }
-                    } catch {
-                        app.showToast(isVideo ? "视频读取失败" : "图片读取失败")
-                    }
+                    photoItems = []
+                    await sendPickedMedia(items)
                 }
             }
             .fullScreenCover(item: $viewerItem) { item in
@@ -1330,6 +1367,7 @@ struct ChatView: View {
                     scrollToBottom(proxy, animated: true)
                 }
                 .task {
+                    CrashReporter.mark("messageList task")
                     rebuildMentionDirectory()
                     await initialLoad(proxy: proxy)
                 }
@@ -2072,7 +2110,23 @@ struct ChatView: View {
             focusMessage(localId: match.localId)
             return
         }
-        Task { await loadUntilMessageFound(serverId) }
+        Task { @MainActor in
+            // 搜索页在聊天页首屏加载完成前就可能把跳转通知发过来，先等首屏落地再补历史。
+            await waitForInitialLoadIfNeeded()
+            if let match = messages.first(where: { $0.serverId == serverId }) {
+                focusMessage(localId: match.localId)
+                return
+            }
+            await loadUntilMessageFound(serverId)
+        }
+    }
+
+    private func waitForInitialLoadIfNeeded() async {
+        var waited = 0
+        while !didInitialScroll && waited < 60 {
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            waited += 1
+        }
     }
 
     private func focusMessage(localId: String) {
@@ -2094,14 +2148,20 @@ struct ChatView: View {
         }
     }
 
-    /// 原消息不在当前 30 条里时，向前补拉最多 3 页再定位。
+    /// 原消息不在当前 30 条里时，向前补拉最多 8 页（与 Android requestMessageHighlight 对齐）再定位。
     private func loadUntilMessageFound(_ serverId: Int) async {
         guard !jumpingToMessage else { return }
         jumpingToMessage = true
         defer { jumpingToMessage = false }
 
         var attempts = 0
-        while attempts < 3 {
+        // 列表正在自动加载历史时先等它结束，避免定位与翻页互相抢占。
+        var waitTicks = 0
+        while isLoadingOlder && waitTicks < 30 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            waitTicks += 1
+        }
+        while attempts < 8 {
             guard hasMore, !isLoadingOlder,
                   let oldest = messages.first(where: { $0.serverId != nil })?.serverId else { break }
             attempts += 1
@@ -2877,15 +2937,15 @@ struct ChatView: View {
                 HStack(spacing: 6) {
                     Image(systemName: groupBannedNow ? "hand.raised.fill" : "mic.slash.fill")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(groupBannedNow ? "群聊已被封禁，无法发送消息" : "全员禁言中，仅群主或管理员可发言")
+                    Text(composerBlockedHint)
                         .font(.system(size: 12, weight: .medium))
                     Spacer(minLength: 0)
                 }
-                .foregroundColor(OCTheme.danger)
+                .foregroundColor(groupBannedNow ? OCTheme.danger : OCTheme.secondaryText)
                 .padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 34)
-                .background(OCTheme.dangerSoftFill)
+                .background(groupBannedNow ? OCTheme.dangerSoftFill : OCTheme.fieldBackground)
             }
 
             HStack(alignment: .bottom, spacing: 8) {
@@ -3596,14 +3656,19 @@ struct ChatView: View {
     // MARK: - 加载
 
     private func initialLoad(proxy: ScrollViewProxy) async {
+        CrashReporter.mark("initialLoad start")
         app.currentChatId = conversation.id
         loadCache()
+        // 冷启动先按本地缓存补一次已读，避免刷新失败时已读回执丢失。
+        markReadIfNeeded()
         await refreshLatest()
         await loadPins()
         Task { await loadGroupMembers() }
         markReadIfNeeded()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            proxy.scrollTo(bottomID, anchor: .bottom)
+            if !messages.isEmpty {
+                proxy.scrollTo(bottomID, anchor: .bottom)
+            }
             didInitialScroll = true
             isNearBottom = true
             newMessageCount = 0
@@ -3624,6 +3689,8 @@ struct ChatView: View {
     }
 
     private func refreshLatest() async {
+        CrashReporter.mark("refreshLatest begin")
+        defer { CrashReporter.mark("refreshLatest done") }
         if messages.isEmpty {
             isLoadingLatest = true
         }
@@ -3748,8 +3815,13 @@ struct ChatView: View {
 
     private func markReadIfNeeded() {
         let maxId = messages.compactMap { $0.serverId }.max() ?? 0
-        guard maxId > lastReadSent else { return }
-        lastReadSent = maxId
+        guard maxId > 0 else { return }
+        if maxId > lastReadSent {
+            lastReadSent = maxId
+            ChatReadReceiptStore.record(maxId, for: conversation.id)
+        }
+        // AppState 内部按 readSent 去重网络请求（失败会重置以便重试），并负责清角标；
+        // 这里不因页面重建后的 lastReadSent 已是最新而跳过，避免漏发已读。
         app.markConversationRead(conversation.id, lastMessageId: maxId)
     }
 
@@ -3783,6 +3855,34 @@ struct ChatView: View {
         )
         appendLocal(local)
         dispatch(local)
+    }
+
+    /// 相册多选（最多 9 项）：逐条读取，复用现有图片 / 视频发送通道。
+    private func sendPickedMedia(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            guard ensureCanSend() else { return }
+            let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self) else {
+                    app.showToast(isVideo ? "视频读取失败" : "图片读取失败")
+                    continue
+                }
+                if isVideo {
+                    guard data.count <= 50 * 1024 * 1024 else {
+                        app.showToast("视频不能超过 50MB")
+                        continue
+                    }
+                    let videoType = item.supportedContentTypes.first { $0.conforms(to: .movie) }
+                    await sendVideo(data: data, fileExtension: videoType?.preferredFilenameExtension ?? "mp4")
+                } else if let image = UIImage(data: data) {
+                    sendImage(image)
+                } else {
+                    app.showToast("图片读取失败")
+                }
+            } catch {
+                app.showToast(isVideo ? "视频读取失败" : "图片读取失败")
+            }
+        }
     }
 
     private func sendImage(_ image: UIImage) {
@@ -4369,10 +4469,14 @@ struct ChatView: View {
         activeSheet = .cardComposer(kind)
     }
 
-    /// 封禁 / 全员禁言时拦截发送入口，并统一提示。
+    /// 封禁 / 个人禁言 / 全员禁言时拦截发送入口，并统一提示。
     private func ensureCanSend() -> Bool {
         if groupBannedNow {
             app.showToast("群聊已被封禁，无法发送消息")
+            return false
+        }
+        if selfMutedBlocked {
+            app.showToast("你已被禁言，暂时无法发言")
             return false
         }
         if allMutedBlocked {

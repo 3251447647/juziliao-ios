@@ -44,10 +44,15 @@ final class AppState: ObservableObject {
     /// 会话代号：登录/切号/登出时递增，旧会话的异步回包据此丢弃。
     private var sessionEpoch = 0
     private var foregroundRefreshAt: Date?
+    /// 账号列表里缺失的橘子号本地补全：SessionStore 只存 token/昵称/头像，不存 orangeId。
+    private var orangeIdMap: [Int: String] = [:]
+    private static let orangeIdMapKey = "oc.accounts.orangeIds"
 
     private init() {
-        accounts = SessionStore.shared.accounts
+        orangeIdMap = Self.loadOrangeIdMap()
         me = SessionStore.shared.cachedUser
+        rememberOrangeId(from: me)
+        reloadAccounts()
         if let user = me {
             CacheStore.shared.setNamespace("user-\(user.id)")
             loadCachedData()
@@ -272,14 +277,13 @@ final class AppState: ObservableObject {
     }
 
     func register(
-        account: String,
         password: String,
         nickname: String,
         email: String? = nil,
         emailCode: String? = nil,
         inviteCode: String? = nil
     ) async throws {
-        var body: [String: Any] = ["account": account, "password": password, "nickname": nickname]
+        var body: [String: Any] = ["password": password, "nickname": nickname]
         if let email, !email.isEmpty {
             body["email"] = email
         }
@@ -304,7 +308,8 @@ final class AppState: ObservableObject {
         SessionStore.shared.save(token: response.token, user: response.user)
         resetInMemory()
         me = response.user
-        accounts = SessionStore.shared.accounts
+        rememberOrangeId(from: response.user)
+        reloadAccounts()
         CacheStore.shared.setNamespace("user-\(response.user.id)")
         loadCachedData()
         bootstrapping = false
@@ -316,9 +321,11 @@ final class AppState: ObservableObject {
     }
 
     /// 退出当前登录态但保留本机账号列表（添加账号 / 账号切换入口使用）。
-    func logout() async {
+    /// clearLocalData 与安卓一致：仅清理当前账号的会话缓存，其他账号与图片缓存保留。
+    func logout(clearLocalData: Bool = false) async {
         SessionStore.shared.saveCurrentAccount()
         let token = SessionStore.shared.token
+        let userId = me?.id ?? SessionStore.shared.activeUserId
         do {
             let _: EmptyResponse = try await APIClient.shared.post("/auth/logout")
         } catch {
@@ -328,14 +335,23 @@ final class AppState: ObservableObject {
         if let token {
             SessionStore.shared.invalidateToken(token)
         }
+        if clearLocalData, userId > 0 {
+            CacheStore.shared.setNamespace("user-\(userId)")
+            CacheStore.shared.clearChatCache()
+        }
         clearSession()
     }
 
     /// 注销当前账号：服务端成功后清掉当前 token 与本机账号列表中的当前项，回到登录页。
     func deleteAccount(password: String) async throws {
+        let userId = me?.id ?? SessionStore.shared.activeUserId
         let _: EmptyResponse = try await APIClient.shared.deleteAccount(password: password)
         SessionStore.shared.purgeCurrentAccount()
+        forgetOrangeId(userId: userId)
         clearSession()
+        // 注销属于隐私敏感操作：本地缓存与内存图片全部清空，避免残留可恢复内容。
+        CacheStore.shared.clearAll()
+        ImageCache.shared.clear()
         showToast("账号已注销")
     }
 
@@ -351,7 +367,7 @@ final class AppState: ObservableObject {
         sessionEpoch += 1
 
         guard SessionStore.shared.switchTo(userId: userId) else {
-            accounts = SessionStore.shared.accounts
+            reloadAccounts()
             me = SessionStore.shared.cachedUser
             if let user = me {
                 CacheStore.shared.setNamespace("user-\(user.id)")
@@ -361,7 +377,7 @@ final class AppState: ObservableObject {
         }
 
         resetInMemory()
-        accounts = SessionStore.shared.accounts
+        reloadAccounts()
         me = SessionStore.shared.cachedUser
         if let user = me {
             CacheStore.shared.setNamespace("user-\(user.id)")
@@ -371,7 +387,7 @@ final class AppState: ObservableObject {
         // 先确认新 token/用户可用（必要时刷新一次），再建立 WS、拉全量数据。
         await refreshMe()
         guard me?.id == userId else {
-            accounts = SessionStore.shared.accounts
+            reloadAccounts()
             return false
         }
         if isBanned {
@@ -382,7 +398,7 @@ final class AppState: ObservableObject {
         startRealtime()
         await refreshAll()
         guard me?.id == userId else {
-            accounts = SessionStore.shared.accounts
+            reloadAccounts()
             return false
         }
         // 让可能仍存活的发现页/朋友圈页按新账号重新拉取。
@@ -394,7 +410,10 @@ final class AppState: ObservableObject {
     @discardableResult
     func removeAccount(userId: Int) -> Bool {
         let removed = SessionStore.shared.removeAccount(userId: userId)
-        accounts = SessionStore.shared.accounts
+        reloadAccounts()
+        if removed {
+            forgetOrangeId(userId: userId)
+        }
         return removed
     }
 
@@ -423,7 +442,7 @@ final class AppState: ObservableObject {
             }
             me = user
             SessionStore.shared.update(user: user)
-            accounts = SessionStore.shared.accounts
+            reloadAccounts()
         }
         RealtimeClient.shared.stop()
         stopHealthProbe()
@@ -542,7 +561,7 @@ final class AppState: ObservableObject {
         stopHealthProbe()
         SessionStore.shared.clear()
         resetInMemory()
-        accounts = SessionStore.shared.accounts
+        reloadAccounts()
         me = nil
         CacheStore.shared.setNamespace("guest")
         isOffline = false
@@ -584,7 +603,8 @@ final class AppState: ObservableObject {
         let userIdChanged = me?.id != user.id
         me = user
         SessionStore.shared.update(user: user)
-        accounts = SessionStore.shared.accounts
+        rememberOrangeId(from: user)
+        reloadAccounts()
         if userIdChanged {
             sessionEpoch += 1
             CacheStore.shared.setNamespace("user-\(user.id)")
@@ -598,6 +618,51 @@ final class AppState: ObservableObject {
     }
 
     // MARK: - 缓存
+
+    /// 账号列表以 SessionStore 为准，再把本地补全的橘子号合并进去。
+    private func reloadAccounts() {
+        accounts = SessionStore.shared.accounts.map { account in
+            var value = account
+            if let orangeId = orangeIdMap[account.userId], !orangeId.isEmpty {
+                value.orangeId = orangeId
+            }
+            return value
+        }
+    }
+
+    private func rememberOrangeId(from user: User?) {
+        guard let user, user.id > 0 else { return }
+        let value = (user.orangeId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, orangeIdMap[user.id] != value else { return }
+        orangeIdMap[user.id] = value
+        Self.persistOrangeIdMap(orangeIdMap)
+    }
+
+    private func forgetOrangeId(userId: Int) {
+        guard userId > 0, orangeIdMap.removeValue(forKey: userId) != nil else { return }
+        Self.persistOrangeIdMap(orangeIdMap)
+    }
+
+    private static func loadOrangeIdMap() -> [Int: String] {
+        guard let raw = UserDefaults.standard.dictionary(forKey: Self.orangeIdMapKey) as? [String: String] else {
+            return [:]
+        }
+        var result: [Int: String] = [:]
+        for (key, value) in raw {
+            if let userId = Int(key), !value.isEmpty {
+                result[userId] = value
+            }
+        }
+        return result
+    }
+
+    private static func persistOrangeIdMap(_ map: [Int: String]) {
+        var raw: [String: String] = [:]
+        for (userId, value) in map where !value.isEmpty {
+            raw["\(userId)"] = value
+        }
+        UserDefaults.standard.set(raw, forKey: Self.orangeIdMapKey)
+    }
 
     private func loadCachedData() {
         conversations = CacheStore.shared.load([Conversation].self, key: "conversations") ?? conversations

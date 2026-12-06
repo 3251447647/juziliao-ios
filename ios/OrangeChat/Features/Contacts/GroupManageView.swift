@@ -85,6 +85,7 @@ struct GroupManageView: View {
                     } else {
                         membersSection(detail)
                         groupSettingsSection(detail)
+                        chatSettingsSection
                         groupProfileSection(detail)
                         if isOwner {
                             ownerSection(detail)
@@ -193,6 +194,18 @@ struct GroupManageView: View {
             .buttonStyle(.plain)
 
             if isManager {
+                OCRowDivider(leading: 14)
+                NavigationLink {
+                    GroupJoinRequestsView(groupId: groupId, groupName: detail.group.name)
+                } label: {
+                    OCMenuRow(
+                        icon: "person.badge.plus",
+                        title: "入群申请",
+                        subtitle: "查看并处理进群申请"
+                    )
+                }
+                .buttonStyle(.plain)
+
                 OCRowDivider(leading: 14)
                 NavigationLink {
                     GroupBlacklistView(groupId: groupId)

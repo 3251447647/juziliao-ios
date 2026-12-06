@@ -25,17 +25,32 @@ final class ImageCache {
         if let cached = cache.object(forKey: key) {
             return cached
         }
-        do {
-            let (data, _) = try await session.data(from: url)
-            let image: UIImage?
-            if pixels > 0 {
-                image = Self.downsample(data: data, maxPixelSize: pixels)
-            } else {
-                image = UIImage(data: data)
-            }
-            guard let image else { return nil }
+        if let image = await load(url: url, pixels: pixels, ignoringCache: false) {
             cache.setObject(image, forKey: key, cost: Self.cost(of: image))
             return image
+        }
+        // 上一次可能缓存了非图片/空响应，忽略缓存重试一次。
+        if let image = await load(url: url, pixels: pixels, ignoringCache: true) {
+            cache.setObject(image, forKey: key, cost: Self.cost(of: image))
+            return image
+        }
+        return nil
+    }
+
+    private func load(url: URL, pixels: CGFloat, ignoringCache: Bool) async -> UIImage? {
+        var request = URLRequest(url: url)
+        request.cachePolicy = ignoringCache ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
+        do {
+            let (data, response) = try await session.data(for: request)
+            if let http = response as? HTTPURLResponse {
+                guard (200..<300).contains(http.statusCode) else { return nil }
+                if let mime = http.mimeType, !mime.hasPrefix("image/") { return nil }
+            }
+            guard !data.isEmpty else { return nil }
+            if pixels > 0 {
+                return Self.downsample(data: data, maxPixelSize: pixels)
+            }
+            return UIImage(data: data)
         } catch {
             return nil
         }
@@ -43,6 +58,14 @@ final class ImageCache {
 
     func clear() {
         cache.removeAllObjects()
+    }
+
+    /// 同步读内存缓存：列表复用/滚动时先显示已解码的图，避免头像空白一瞬。
+    func cached(for url: URL?, maxPixelSize: CGFloat = 0) -> UIImage? {
+        guard let url else { return nil }
+        let pixels = max(0, maxPixelSize.rounded())
+        let key = "\(url.absoluteString)#\(Int(pixels))" as NSString
+        return cache.object(forKey: key)
     }
 
     private static func downsample(data: Data, maxPixelSize: CGFloat) -> UIImage? {

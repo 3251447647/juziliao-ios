@@ -532,7 +532,7 @@ struct FavoriteDetailView: View {
         Task {
             do {
                 let _: EmptyResponse = try await APIClient.shared.unfavorite(messageId: message.id)
-                onRemoved?(message.id)
+                onRemoved?(favorite.id)
                 app.showToast("已取消收藏")
                 dismiss()
             } catch {

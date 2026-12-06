@@ -10,17 +10,26 @@ struct NewFriendsView: View {
     @State private var actionId: Int?
     @State private var profileUserId: Int?
     @State private var showProfile = false
+    @State private var showAddFriend = false
 
+    /// 保留服务端返回顺序（最新的在前由服务端决定），不在本地按 id 重排。
     private var requests: [FriendRequest] {
-        let items = tab == 0 ? app.incomingRequests : app.outgoingRequests
-        return items.sorted { ($0.id) > ($1.id) }
+        tab == 0 ? app.incomingRequests : app.outgoingRequests
+    }
+
+    private var incomingCount: Int {
+        app.pendingIncomingCount
+    }
+
+    private var outgoingCount: Int {
+        app.outgoingRequests.count
     }
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("", selection: $tab) {
-                Text("收到的").tag(0)
-                Text("我发出的").tag(1)
+                Text(tabTitle("收到的", count: incomingCount)).tag(0)
+                Text(tabTitle("我发出的", count: outgoingCount)).tag(1)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
@@ -40,7 +49,9 @@ struct NewFriendsView: View {
                         OCEmptyState(
                             icon: "person.badge.plus",
                             title: tab == 0 ? "暂无好友申请" : "还没有发出申请",
-                            subtitle: tab == 0 ? "新的好友申请会显示在这里" : "去添加好友，打个招呼吧"
+                            subtitle: tab == 0 ? "新的好友申请会显示在这里" : "去添加好友，打个招呼吧",
+                            actionTitle: "去添加好友",
+                            action: { showAddFriend = true }
                         )
                         .padding(.top, 50)
                     }
@@ -77,42 +88,66 @@ struct NewFriendsView: View {
                 UserProfileView(userId: profileUserId)
             }
         }
+        .navigationDestination(isPresented: $showAddFriend) {
+            AddFriendView()
+        }
+    }
+
+    private func tabTitle(_ title: String, count: Int) -> String {
+        count > 0 ? "\(title) (\(count))" : title
     }
 
     private func requestCard(_ request: FriendRequest) -> some View {
         let user = tab == 0 ? request.fromUser : request.toUser
-        return HStack(spacing: 12) {
-            Button {
-                if let user {
-                    profileUserId = user.id
-                    showProfile = true
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    OCAvatar(
-                        url: user?.avatar,
-                        size: 48,
-                        name: user?.displayName ?? ""
-                    )
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(user?.displayName ?? "橘子用户")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(OCTheme.text)
-                            .lineLimit(1)
-                        Text(request.message?.isEmpty == false ? (request.message ?? "") : "请求添加你为好友")
-                            .font(.system(size: 13))
-                            .foregroundColor(OCTheme.secondaryText)
-                            .lineLimit(2)
+        let number = (user?.orangeNumber ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 11) {
+                Button {
+                    openProfile(user)
+                } label: {
+                    HStack(spacing: 11) {
+                        OCAvatar(
+                            url: user?.avatar,
+                            size: 46,
+                            corner: 13,
+                            name: user?.displayName ?? "",
+                            vipLevel: user?.effectiveVipLevel ?? 0,
+                            pretty: user?.isPretty ?? false
+                        )
+                        VStack(alignment: .leading, spacing: 3) {
+                            OCUserNameLine(
+                                name: user?.displayName ?? "橘子用户",
+                                vipLevel: user?.effectiveVipLevel ?? 0,
+                                pretty: user?.isPretty ?? false,
+                                prettyNumber: number,
+                                badgeHeight: 13
+                            )
+                            Text(number.isEmpty ? "橘子号 —" : "橘子号 \(number)")
+                                .font(.system(size: 11))
+                                .foregroundColor(OCTheme.secondaryText)
+                                .lineLimit(1)
+                        }
                     }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 6)
+
+                Text(TimeText.feed(request.createdAt))
+                    .font(.system(size: 11))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
 
-            Spacer(minLength: 4)
+            Text(request.message?.isEmpty == false ? (request.message ?? "") : defaultMessage)
+                .font(.system(size: 13))
+                .foregroundColor(OCTheme.secondaryText)
+                .lineLimit(2)
 
-            if tab == 0 && request.isPending {
-                HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if tab == 0 && request.isPending {
                     Button("拒绝") {
                         handle(request, accept: false)
                     }
@@ -134,17 +169,27 @@ struct NewFriendsView: View {
                     .background(OCTheme.gradient)
                     .clipShape(Capsule())
                     .buttonStyle(.plain)
+                } else {
+                    Text(statusText(request.status))
+                        .font(.system(size: 13))
+                        .foregroundColor(statusColor(request.status))
                 }
-                .disabled(actionId == request.id)
-                .opacity(actionId == request.id ? 0.6 : 1)
-            } else {
-                Text(statusText(request.status))
-                    .font(.system(size: 13))
-                    .foregroundColor(statusColor(request.status))
             }
+            .disabled(actionId == request.id)
+            .opacity(actionId == request.id ? 0.6 : 1)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.vertical, 12)
+    }
+
+    private var defaultMessage: String {
+        tab == 0 ? "请求添加你为好友" : "等待对方验证"
+    }
+
+    private func openProfile(_ user: User?) {
+        guard let user else { return }
+        profileUserId = user.id
+        showProfile = true
     }
 
     private func statusText(_ status: String) -> String {

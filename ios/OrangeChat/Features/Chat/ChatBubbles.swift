@@ -53,17 +53,7 @@ struct ChatMessageRow: View {
 
     private var rowBody: some View {
         VStack(spacing: 8) {
-            if TimeText.shouldShowSeparator(message, previous: previous) {
-                Text(TimeText.messageSeparator(message.createdAt))
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 3)
-                    .background(Color.black.opacity(0.04))
-                    .clipShape(Capsule())
-                    .padding(.vertical, 2)
-            }
-
+            // 时间分隔统一由 ChatView 的消息列表渲染（含跨天判断），这里不再重复插入。
             if message.isSystem {
                 interactive(
                     Text(message.content)

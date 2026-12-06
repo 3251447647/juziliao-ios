@@ -7,15 +7,13 @@ struct RegisterView: View {
     @EnvironmentObject private var app: AppState
 
     @State private var nickname = ""
-    @State private var account = ""
     @State private var password = ""
     @State private var confirmPassword = ""
+    @State private var inviteCode = ""
     @State private var email = ""
     @State private var emailCode = ""
-    @State private var inviteCode = ""
 
     @State private var nicknameError: String?
-    @State private var accountError: String?
     @State private var passwordError: String?
     @State private var confirmError: String?
     @State private var emailError: String?
@@ -27,6 +25,7 @@ struct RegisterView: View {
     @State private var countdown = 0
     @State private var countdownTask: Task<Void, Never>?
     @State private var acceptedAgreement = false
+    @State private var agreementError = false
     @State private var showAgreementAlert = false
     @State private var showAgreement = false
     @State private var showPrivacy = false
@@ -39,166 +38,68 @@ struct RegisterView: View {
         app.publicConfig?.emailAvailable ?? false
     }
 
+    /// 与 Android 一致：只要求必填项非空，具体格式在提交时由 InputCheck 校验。
+    private var canSubmit: Bool {
+        guard !nickname.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !password.isEmpty,
+              !confirmPassword.isEmpty else {
+            return false
+        }
+        if emailEnabled {
+            guard !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !emailCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return false
+            }
+        }
+        return true
+    }
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                VStack(spacing: 8) {
-                    Text("创建账号")
-                        .font(.system(size: 26, weight: .bold))
-                        .foregroundColor(OCTheme.text)
-                    Text("加入橘子聊，和好友保持联系")
-                        .font(.system(size: 14))
-                        .foregroundColor(OCTheme.secondaryText)
-                }
-                .padding(.top, 24)
-                .padding(.bottom, 12)
+            VStack(alignment: .leading, spacing: 0) {
+                OCLogo(size: 68)
+                    .padding(.top, 28)
+                    .padding(.bottom, 18)
 
-                VStack(spacing: 14) {
-                    inputBlock(error: nicknameError) {
-                        OCInputField(
-                            placeholder: "请输入昵称",
-                            text: $nickname,
-                            submitLabel: .next
-                        )
-                    }
+                Text("创建你的橘子号")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundColor(OCTheme.text)
 
-                    inputBlock(error: accountError) {
-                        OCInputField(
-                            placeholder: "请输入账号",
-                            text: $account,
-                            keyboard: .asciiCapable,
-                            contentType: .username,
-                            submitLabel: .next
-                        )
-                    }
+                Text("取个昵称，剩下的交给我们")
+                    .font(.system(size: 14))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.top, 7)
 
-                    Text("账号为 4-20 位字母、数字或下划线")
-                        .font(.system(size: 12))
-                        .foregroundColor(OCTheme.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                formCard
+                    .padding(.top, 22)
+
+                agreementRow
+                    .padding(.top, 18)
+
+                if agreementError {
+                    Text("请先阅读并同意用户协议和隐私政策")
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.danger)
                         .padding(.horizontal, 4)
-
-                    VStack(spacing: 4) {
-                        OCInputField(
-                            placeholder: "邀请码（选填）",
-                            text: $inviteCode,
-                            keyboard: .numberPad,
-                            submitLabel: .next
-                        )
-                        .onChange(of: inviteCode) { value in
-                            let digits = String(value.filter { $0.isNumber }.prefix(8))
-                            if digits != value {
-                                inviteCode = digits
-                            }
-                        }
-
-                        Text("填写好友的橘子号，注册后自动成为好友")
-                            .font(.system(size: 11))
-                            .foregroundColor(OCTheme.secondaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 4)
-                    }
-
-                    inputBlock(error: passwordError) {
-                        OCInputField(
-                            placeholder: "请输入密码",
-                            text: $password,
-                            secure: true,
-                            contentType: .newPassword,
-                            submitLabel: .next
-                        )
-                    }
-
-                    inputBlock(error: confirmError) {
-                        OCInputField(
-                            placeholder: "请再次输入密码",
-                            text: $confirmPassword,
-                            secure: true,
-                            contentType: .newPassword,
-                            submitLabel: emailEnabled ? .next : .done,
-                            onSubmit: { if !emailEnabled { submit() } }
-                        )
-                    }
-
-                    if emailEnabled {
-                        inputBlock(error: emailError) {
-                            OCInputField(
-                                placeholder: "请输入邮箱",
-                                text: $email,
-                                keyboard: .emailAddress,
-                                contentType: .emailAddress,
-                                submitLabel: .next
-                            )
-                        }
-
-                        HStack(alignment: .top, spacing: 10) {
-                            inputBlock(error: emailCodeError) {
-                                OCInputField(
-                                    placeholder: "请输入验证码",
-                                    text: $emailCode,
-                                    keyboard: .numberPad,
-                                    contentType: .oneTimeCode,
-                                    submitLabel: .done,
-                                    onSubmit: { submit() }
-                                )
-                            }
-
-                            Button {
-                                sendEmailCode()
-                            } label: {
-                                Text(codeButtonTitle)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(countdown > 0 || sendingCode ? OCTheme.secondaryText : OCTheme.primary)
-                                    .frame(width: 104, height: 48)
-                                    .background(OCTheme.card)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                            .stroke(OCTheme.separator, lineWidth: 1)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(countdown > 0 || sendingCode)
-                        }
-
-                        if let codeInfo {
-                            Text(codeInfo)
-                                .font(.system(size: 12))
-                                .foregroundColor(OCTheme.online)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 4)
-                        }
-
-                        if !emailAvailable {
-                            Text("邮箱验证暂不可用，请稍后再试")
-                                .font(.system(size: 12))
-                                .foregroundColor(OCTheme.secondaryText)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 4)
-                        }
-                    }
-
-                    if let serverError {
-                        OCFieldError(text: serverError)
-                            .padding(.horizontal, 4)
-                    }
-
-                    agreementRow
-
-                    OCPrimaryButton(title: "注册并登录", loading: loading, enabled: !loading) {
-                        submit()
-                    }
-                    .padding(.top, 4)
+                        .padding(.top, 2)
                 }
+
+                OCPrimaryButton(
+                    title: "注册并登录",
+                    loading: loading,
+                    enabled: canSubmit && !loading
+                ) {
+                    submit()
+                }
+                .padding(.top, 12)
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 24)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
-            .padding(.bottom, 40)
+            .padding(.bottom, 36)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(OCTheme.background.ignoresSafeArea())
-        .ocNavigationTitle("创建账号")
         .toolbar(.visible, for: .navigationBar)
         .navigationDestination(isPresented: $showAgreement) {
             UserAgreementView()
@@ -217,6 +118,169 @@ struct RegisterView: View {
         }
     }
 
+    private var formCard: some View {
+        OCSectionCard(corner: 20) {
+            VStack(spacing: 12) {
+                inputBlock(error: nicknameError) {
+                    OCInputField(
+                        placeholder: "昵称",
+                        text: $nickname,
+                        submitLabel: .next,
+                        fieldFill: OCTheme.fieldBackground
+                    )
+                }
+                .onChange(of: nickname) { value in
+                    nicknameError = nil
+                    if value.count > 20 {
+                        nickname = String(value.prefix(20))
+                    }
+                }
+
+                inputBlock(error: passwordError) {
+                    OCInputField(
+                        placeholder: "密码（至少 6 位）",
+                        text: $password,
+                        secure: true,
+                        contentType: .newPassword,
+                        submitLabel: .next,
+                        fieldFill: OCTheme.fieldBackground
+                    )
+                }
+                .onChange(of: password) { value in
+                    passwordError = nil
+                    if value.count > 32 {
+                        password = String(value.prefix(32))
+                    }
+                }
+
+                inputBlock(error: confirmError) {
+                    OCInputField(
+                        placeholder: "确认密码",
+                        text: $confirmPassword,
+                        secure: true,
+                        contentType: .newPassword,
+                        submitLabel: emailEnabled ? .next : .done,
+                        onSubmit: { if !emailEnabled { submit() } },
+                        fieldFill: OCTheme.fieldBackground
+                    )
+                }
+                .onChange(of: confirmPassword) { value in
+                    confirmError = nil
+                    if value.count > 32 {
+                        confirmPassword = String(value.prefix(32))
+                    }
+                }
+
+                VStack(spacing: 4) {
+                    OCInputField(
+                        placeholder: "邀请码（选填）",
+                        text: $inviteCode,
+                        keyboard: .numberPad,
+                        submitLabel: .next,
+                        fieldFill: OCTheme.fieldBackground
+                    )
+
+                    Text("填写好友的橘子号，注册后自动成为好友")
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                }
+                .onChange(of: inviteCode) { value in
+                    let digits = String(value.filter { $0.isNumber }.prefix(8))
+                    if digits != value {
+                        inviteCode = digits
+                    }
+                }
+
+                if emailEnabled {
+                    HStack(alignment: .top, spacing: 10) {
+                        inputBlock(error: emailError) {
+                            OCInputField(
+                                placeholder: "邮箱地址",
+                                text: $email,
+                                keyboard: .emailAddress,
+                                contentType: .emailAddress,
+                                submitLabel: .next,
+                                fieldFill: OCTheme.fieldBackground
+                            )
+                        }
+                        .onChange(of: email) { value in
+                            emailError = nil
+                            emailCodeError = nil
+                            if value.count > 120 {
+                                email = String(value.prefix(120))
+                            }
+                        }
+
+                        Button {
+                            sendEmailCode()
+                        } label: {
+                            Text(codeButtonTitle)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundColor(countdown > 0 || sendingCode ? OCTheme.secondaryText : OCTheme.primary)
+                                .frame(width: 104, height: 48)
+                                .background(
+                                    countdown > 0 || sendingCode
+                                        ? OCTheme.quoteFill
+                                        : OCTheme.primary.opacity(0.12)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(countdown > 0 || sendingCode)
+                    }
+
+                    inputBlock(error: emailCodeError) {
+                        OCInputField(
+                            placeholder: "6 位邮箱验证码",
+                            text: $emailCode,
+                            keyboard: .numberPad,
+                            contentType: .oneTimeCode,
+                            submitLabel: .done,
+                            onSubmit: { submit() },
+                            fieldFill: OCTheme.fieldBackground
+                        )
+                    }
+                    .onChange(of: emailCode) { value in
+                        emailCodeError = nil
+                        let digits = String(value.filter { $0.isNumber }.prefix(6))
+                        if digits != value {
+                            emailCode = digits
+                        }
+                    }
+
+                    if let codeInfo {
+                        Text(codeInfo)
+                            .font(.system(size: 12))
+                            .foregroundColor(OCTheme.online)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 4)
+                    }
+
+                    if !emailAvailable {
+                        Text("邮箱验证暂不可用，请稍后再试")
+                            .font(.system(size: 12))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 4)
+                    }
+                }
+
+                if let serverError {
+                    OCFieldError(text: serverError)
+                        .padding(.horizontal, 4)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 18)
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(OCTheme.separator, lineWidth: 0.5)
+        )
+    }
+
     private var codeButtonTitle: String {
         if countdown > 0 { return "\(countdown)s 后重发" }
         if sendingCode { return "发送中…" }
@@ -228,6 +292,7 @@ struct RegisterView: View {
         HStack(alignment: .top, spacing: 8) {
             Button {
                 acceptedAgreement.toggle()
+                if acceptedAgreement { agreementError = false }
             } label: {
                 Image(systemName: acceptedAgreement ? "checkmark.square.fill" : "square")
                     .font(.system(size: 18, weight: .medium))
@@ -328,11 +393,12 @@ struct RegisterView: View {
     private func submit() {
         guard !loading else { return }
         guard acceptedAgreement else {
+            agreementError = true
             showAgreementAlert = true
             return
         }
+        agreementError = false
         nicknameError = nil
-        accountError = nil
         passwordError = nil
         confirmError = nil
         emailError = nil
@@ -340,7 +406,6 @@ struct RegisterView: View {
         serverError = nil
 
         nicknameError = InputCheck.nickname(nickname)
-        accountError = InputCheck.account(account)
         passwordError = InputCheck.password(password)
         if confirmPassword != password {
             confirmError = "两次输入的密码不一致"
@@ -353,7 +418,6 @@ struct RegisterView: View {
         }
 
         guard nicknameError == nil,
-              accountError == nil,
               passwordError == nil,
               confirmError == nil,
               emailError == nil,
@@ -366,7 +430,6 @@ struct RegisterView: View {
         Task {
             do {
                 try await app.register(
-                    account: account.trimmingCharacters(in: .whitespacesAndNewlines),
                     password: password,
                     nickname: nickname.trimmingCharacters(in: .whitespacesAndNewlines),
                     email: emailEnabled ? email.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
@@ -375,8 +438,6 @@ struct RegisterView: View {
                 )
             } catch let error as ApiError {
                 switch error.code {
-                case "ACCOUNT_TAKEN":
-                    accountError = "该账号已被注册"
                 case "EMAIL_TAKEN":
                     emailError = "该邮箱已被其他账号绑定"
                 case "EMAIL_VERIFICATION_DISABLED":

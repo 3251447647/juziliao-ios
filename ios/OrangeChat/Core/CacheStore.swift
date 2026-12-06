@@ -62,6 +62,23 @@ final class CacheStore {
         }
     }
 
+    /// 退出登录时清理当前账号命名空间下的会话与消息缓存；好友/通知等其它快照保留。
+    func clearChatCache() {
+        queue.sync {
+            let directory = directoryURL()
+            guard let files = try? fileManager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil
+            ) else { return }
+            for file in files {
+                let name = file.deletingPathExtension().lastPathComponent
+                if name == "conversations" || name.hasPrefix("messages-") {
+                    try? fileManager.removeItem(at: file)
+                }
+            }
+        }
+    }
+
     func totalSize() -> Int64 {
         queue.sync {
             guard let enumerator = fileManager.enumerator(

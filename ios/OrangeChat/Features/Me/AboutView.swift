@@ -14,8 +14,12 @@ struct AboutView: View {
         (app.publicConfig?.version ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var versionUnavailable: Bool {
+        serverVersion.isEmpty
+    }
+
     private var updateAvailable: Bool {
-        !serverVersion.isEmpty && AppInfo.isNewerVersion(serverVersion)
+        !versionUnavailable && AppInfo.isNewerVersion(serverVersion)
     }
 
     private var downloadURL: URL? {
@@ -82,13 +86,22 @@ struct AboutView: View {
     }
 
     private var versionCard: some View {
-        OCSectionCard {
+        let icon = versionUnavailable
+            ? "questionmark.circle.fill"
+            : (updateAvailable ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+        let tint = versionUnavailable
+            ? OCTheme.secondaryText
+            : (updateAvailable ? OCTheme.primary : OCTheme.gold)
+        let title = versionUnavailable
+            ? "无法获取版本信息"
+            : (updateAvailable ? "发现新版本 \(serverVersion)" : "已是最新版本")
+        return OCSectionCard {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 6) {
-                    Image(systemName: updateAvailable ? "arrow.down.circle.fill" : "checkmark.circle.fill")
+                    Image(systemName: icon)
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(updateAvailable ? OCTheme.primary : OCTheme.gold)
-                    Text(updateAvailable ? "发现新版本 \(serverVersion)" : "已是最新版本")
+                        .foregroundColor(tint)
+                    Text(title)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(OCTheme.text)
                     Spacer(minLength: 0)

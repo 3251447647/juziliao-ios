@@ -158,7 +158,7 @@ struct FavoritesView: View {
         }
         do {
             let response: FavoritesResponse = try await APIClient.shared.fetchFavorites(
-                before: reset ? nil : favorites.last?.message.id
+                before: reset ? nil : favorites.last?.id
             )
             if reset {
                 favorites = response.favorites

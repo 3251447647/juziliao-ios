@@ -105,6 +105,7 @@ enum Endpoints {
     }
 
     /// 媒体地址可能是绝对地址，也可能以 /uploads/ 开头。
+    /// 相对路径用 relativeTo 解析：保留原有的百分号编码与 query，避免二次编码成 %25 导致 404。
     static func mediaURL(_ raw: String?) -> URL? {
         guard let value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
             return nil
@@ -115,12 +116,15 @@ enum Endpoints {
         if value.hasPrefix("//") {
             return URL(string: "https:" + value)
         }
-        guard var components = URLComponents(url: apiBase, resolvingAgainstBaseURL: false) else {
+        guard var origin = URLComponents(url: apiBase, resolvingAgainstBaseURL: false) else {
             return nil
         }
-        components.path = value.hasPrefix("/") ? value : "/" + value
-        components.query = nil
-        return components.url
+        origin.path = ""
+        origin.query = nil
+        origin.fragment = nil
+        guard let base = origin.url else { return nil }
+        let normalized = value.hasPrefix("/") ? value : "/" + value
+        return URL(string: normalized, relativeTo: base)?.absoluteURL
     }
 
     static func configureURLCache() {

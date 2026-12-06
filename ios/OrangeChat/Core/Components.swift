@@ -43,13 +43,18 @@ struct OCAvatar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var resolvedURL: URL? { Endpoints.mediaURL(url) }
+
+    /// 同步内存缓存命中：列表行重建时立即出图，不等异步回调。
+    private var cachedImage: UIImage? {
+        ImageCache.shared.cached(for: resolvedURL, maxPixelSize: size * displayScale)
+    }
     private var radius: CGFloat { corner ?? size / 2 }
 
     var body: some View {
         ZStack {
             OCTheme.gradient
-            if let image {
-                Image(uiImage: image)
+            if let shown = image ?? cachedImage {
+                Image(uiImage: shown)
                     .resizable()
                     .scaledToFill()
                     .transition(.opacity)
@@ -65,6 +70,9 @@ struct OCAvatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .onChange(of: resolvedURL) { _ in
+            image = nil
+        }
         .task(id: "\(url ?? "")-\(Int(size))-\(Int(displayScale))") {
             let loaded = await ImageCache.shared.image(
                 for: resolvedURL,
@@ -756,6 +764,8 @@ struct OCInputField: View {
     var contentType: UITextContentType? = nil
     var submitLabel: SubmitLabel = .next
     var onSubmit: (() -> Void)? = nil
+    /// 输入框底色，默认与卡片同色；白色卡片内可传入更深的填充色以区分边界。
+    var fieldFill: Color = OCTheme.card
 
     @State private var revealed = false
 
@@ -790,7 +800,7 @@ struct OCInputField: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 48)
-        .background(OCTheme.card)
+        .background(fieldFill)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)

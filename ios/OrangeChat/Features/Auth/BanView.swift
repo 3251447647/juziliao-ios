@@ -11,6 +11,7 @@ struct BanView: View {
     @State private var loadingAppeal = true
     @State private var loadFailed = false
     @State private var submitting = false
+    @State private var submitError: String?
     @State private var showLogoutConfirm = false
     @State private var loggingOut = false
 
@@ -22,8 +23,13 @@ struct BanView: View {
         (5...500).contains(trimmedReason.count)
     }
 
+    private var appealPending: Bool {
+        (appeal?.status ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "pending"
+    }
+
+    /// 仅有「审核中」的申诉时禁止重复提交；已拒绝后可再次申诉（服务端有冷却限制）。
     private var canSubmit: Bool {
-        appeal == nil && reasonValid && !submitting && !loadingAppeal
+        !appealPending && reasonValid && !submitting && !loadingAppeal
     }
 
     private var banReasonText: String {
@@ -54,12 +60,19 @@ struct BanView: View {
                         .padding(16)
                     }
                     .padding(.horizontal, 16)
-                } else if let appeal {
-                    appealCard(appeal)
-                        .padding(.horizontal, 16)
                 } else {
-                    formCard
-                        .padding(.horizontal, 16)
+                    if let appeal {
+                        appealCard(appeal)
+                            .padding(.horizontal, 16)
+                        if !appealPending {
+                            formCard
+                                .padding(.horizontal, 16)
+                                .padding(.top, 14)
+                        }
+                    } else {
+                        formCard
+                            .padding(.horizontal, 16)
+                    }
                     if loadFailed {
                         Button {
                             Task { await loadAppeal() }
@@ -77,7 +90,9 @@ struct BanView: View {
                     }
                 }
 
-                Text("如对处理结果有异议，可提交申诉；审核结果会展示在本页面，请勿重复提交。")
+                Text(appealPending
+                    ? "如对处理结果有异议，可提交申诉；审核结果会展示在本页面，请勿重复提交。"
+                    : "如对处理结果有异议，可在本页面提交申诉，审核结果会展示在这里。")
                     .font(.system(size: 11.5))
                     .foregroundColor(OCTheme.secondaryText)
                     .multilineTextAlignment(.center)
@@ -106,6 +121,7 @@ struct BanView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .task {
+            await app.refreshMeFromServer()
             await loadAppeal()
         }
         .alert("退出登录", isPresented: $showLogoutConfirm) {
@@ -211,7 +227,9 @@ struct BanView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
 
-                Text("审核完成后可重新登录查看账号状态。")
+                Text(appealPending
+                    ? "审核完成后可重新登录查看账号状态。"
+                    : "如仍被限制，可在下方重新提交申诉。")
                     .font(.system(size: 11.5))
                     .foregroundColor(OCTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -249,6 +267,7 @@ struct BanView: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 5)
                         .onChange(of: reason) { value in
+                            submitError = nil
                             if value.count > 500 {
                                 reason = String(value.prefix(500))
                             }
@@ -265,6 +284,10 @@ struct BanView: View {
                     Text("\(trimmedReason.count)/500")
                         .font(.system(size: 11))
                         .foregroundColor(OCTheme.secondaryText)
+                }
+
+                if let submitError {
+                    OCFieldError(text: submitError)
                 }
 
                 OCPrimaryButton(
@@ -311,6 +334,7 @@ struct BanView: View {
     private func submitAppeal() {
         guard canSubmit else { return }
         let text = trimmedReason
+        submitError = nil
         submitting = true
         Task {
             defer { submitting = false }
@@ -332,7 +356,12 @@ struct BanView: View {
                 reason = ""
                 app.showToast("申诉已提交")
             } catch let error as ApiError {
-                app.showToast(error.message)
+                if error.code == "APPEAL_COOLDOWN" {
+                    // 冷却期直接展示服务端文案（含剩余等待时间）。
+                    submitError = error.message
+                } else {
+                    app.showToast(error.message)
+                }
             } catch {
                 app.showToast("申诉提交失败，请稍后重试")
             }

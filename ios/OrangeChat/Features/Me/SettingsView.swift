@@ -88,6 +88,23 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, 16)
 
+                sectionTitle("协议与隐私")
+
+                OCSectionCard {
+                    NavigationLink(destination: UserAgreementView()) {
+                        settingsRow(title: "用户协议", value: "")
+                    }
+                    .buttonStyle(.plain)
+
+                    OCRowDivider(leading: 16)
+
+                    NavigationLink(destination: PrivacyPolicyView()) {
+                        settingsRow(title: "隐私政策", value: "")
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 16)
+
                 sectionTitle("关于")
 
                 OCSectionCard {
@@ -234,7 +251,7 @@ struct SettingsView: View {
         guard !loggingOut else { return }
         loggingOut = true
         Task {
-            await app.logout()
+            await app.logout(clearLocalData: true)
             loggingOut = false
         }
     }

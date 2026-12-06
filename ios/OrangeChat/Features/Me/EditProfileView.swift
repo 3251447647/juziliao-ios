@@ -3,7 +3,7 @@ import Foundation
 import PhotosUI
 import UIKit
 
-private enum EditAccountSheet: String, Identifiable {
+enum EditAccountSheet: String, Identifiable {
     case email
     case loginPassword
     case paymentPassword
@@ -15,6 +15,8 @@ private enum EditAccountSheet: String, Identifiable {
 struct EditProfileView: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
+
+    private let initialSheet: EditAccountSheet?
 
     @State private var nickname = ""
     @State private var signature = ""
@@ -32,6 +34,7 @@ struct EditProfileView: View {
     @State private var avatarItem: PhotosPickerItem?
 
     @State private var activeSheet: EditAccountSheet?
+    @State private var openedInitialSheet = false
 
     @State private var emailInput = ""
     @State private var emailCode = ""
@@ -106,6 +109,10 @@ struct EditProfileView: View {
         app.me?.isPretty ?? false
     }
 
+    init(initialAccountSheet: EditAccountSheet? = nil) {
+        initialSheet = initialAccountSheet
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
@@ -155,6 +162,7 @@ struct EditProfileView: View {
         }
         .task {
             await app.loadPublicConfig()
+            await openInitialSheetIfNeeded()
         }
         .confirmationDialog("更换头像", isPresented: $showAvatarOptions, titleVisibility: .visible) {
             Button("拍照") {
@@ -792,6 +800,21 @@ struct EditProfileView: View {
         confirmPaymentError = nil
         savingPaymentPassword = false
         activeSheet = .paymentPassword
+    }
+
+    /// 从钱包/商城直达时，等页面入场动画结束后再拉起对应弹层。
+    private func openInitialSheetIfNeeded() async {
+        guard let initialSheet, !openedInitialSheet else { return }
+        openedInitialSheet = true
+        try? await Task.sleep(nanoseconds: 350_000_000)
+        switch initialSheet {
+        case .email:
+            prepareEmailSheet()
+        case .loginPassword:
+            prepareLoginPasswordSheet()
+        case .paymentPassword:
+            preparePaymentPasswordSheet()
+        }
     }
 
     private func closeAccountSheet() {

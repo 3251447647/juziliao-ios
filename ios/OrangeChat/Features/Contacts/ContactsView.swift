@@ -571,6 +571,11 @@ struct ContactsView: View {
     private var groupChatContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
+                groupSearchEntry
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
+
                 if app.conversationLoading && groupConversations.isEmpty {
                     OCSkeletonList(count: 6)
                         .padding(.top, 4)
@@ -618,6 +623,30 @@ struct ContactsView: View {
         .refreshable {
             await app.refreshConversations()
         }
+    }
+
+    /// 群聊 tab 顶部搜索入口：跳「加入群聊」，可按群名/群靓号查找到后申请。
+    private var groupSearchEntry: some View {
+        NavigationLink(destination: GroupSearchView()) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(OCTheme.secondaryText)
+                Text("搜索群聊 / 群号")
+                    .font(.system(size: 14))
+                    .foregroundColor(OCTheme.secondaryText)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(OCTheme.secondaryText.opacity(0.5))
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 42)
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var groupHeader: some View {

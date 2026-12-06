@@ -2990,12 +2990,22 @@ struct MembershipLimit: Codable, Hashable, Identifiable {
 }
 
 struct FavoriteItem: Codable, Hashable, Identifiable {
+    /// 服务端收藏记录 id：分页游标与列表标识都用它，不能用 message.id。
+    var favoriteId: Int?
     var message: Message
     var conversationTitle: String?
     var conversationType: String?
     var createdAt: Int64?
 
-    var id: Int { message.id }
+    var id: Int { favoriteId ?? message.id }
+
+    enum CodingKeys: String, CodingKey {
+        case favoriteId = "id"
+        case message
+        case conversationTitle
+        case conversationType
+        case createdAt
+    }
 }
 
 struct FavoritesResponse: Decodable {
@@ -3322,6 +3332,7 @@ private struct BanAppealWrapper: Decodable {
 struct AccountSession: Codable, Hashable, Identifiable {
     var userId: Int
     var account: String? = nil
+    var orangeId: String? = nil
     var nickname: String? = nil
     var avatar: String? = nil
     var token: String = ""
