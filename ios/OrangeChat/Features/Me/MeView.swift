@@ -43,15 +43,6 @@ struct MeView: View {
         return value.isEmpty ? "让每一次聊天都甜甜的" : value
     }
 
-    private var currentAccount: String {
-        let value = (user?.account ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !value.isEmpty { return value }
-        if let matched = app.accounts.first(where: { $0.userId == user?.id }) {
-            return (matched.account ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return ""
-    }
-
     private var themeMode: ThemeMode { ThemeMode.resolve(themeModeRaw) }
 
     private var vipOptions: [VipLevel] {
@@ -198,15 +189,6 @@ struct MeView: View {
             numberButton
                 .padding(.top, 7)
 
-            if !currentAccount.isEmpty {
-                Text("账号 \(currentAccount)")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .padding(.top, 5)
-            }
-
             signatureView
                 .padding(.top, 9)
         }
@@ -242,7 +224,7 @@ struct MeView: View {
     }
 
     private var nicknameRow: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 2) {
             MeSparkle(size: 16, rotation: -10, tint: nicknameAccent)
             MeOutlinedName(text: displayName, vipLevel: vipLevel, pretty: isPretty)
                 .layoutPriority(1)

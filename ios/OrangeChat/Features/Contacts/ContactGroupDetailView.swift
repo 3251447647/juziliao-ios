@@ -75,6 +75,7 @@ struct ContactGroupDetailView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle(titleText)
+        .ocHidesTabBar()
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if !isAllFriends {

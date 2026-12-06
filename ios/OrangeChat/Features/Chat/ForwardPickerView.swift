@@ -135,6 +135,7 @@ struct ForwardPickerView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("转发到")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {

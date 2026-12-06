@@ -491,7 +491,7 @@ struct OCUserNameLine: View {
     var badgeHeight: CGFloat = 13
     var animatedBadges: Bool = false
     var lineLimit: Int = 1
-    var spacing: CGFloat = 4
+    var spacing: CGFloat = 2
 
     private var trimmedName: String {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -582,6 +582,14 @@ extension View {
                     OCNavTitle(title: title, subtitle: subtitle, size: size, weight: weight)
                 }
             }
+    }
+}
+
+extension View {
+    /// 非四个主 Tab 根页统一隐藏底部 Tab 栏；根页（首页/通讯录/发现/我的）不加。
+    @MainActor
+    func ocHidesTabBar() -> some View {
+        self.toolbar(.hidden, for: .tabBar)
     }
 }
 

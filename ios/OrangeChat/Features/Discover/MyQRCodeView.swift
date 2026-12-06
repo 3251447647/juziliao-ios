@@ -70,6 +70,7 @@ struct MyQRCodeView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("我的二维码")
+        .ocHidesTabBar()
         .task(id: app.me?.id) {
             guard let id = app.me?.id else {
                 qrImage = nil

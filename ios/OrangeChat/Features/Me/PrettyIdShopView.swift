@@ -131,6 +131,7 @@ struct PrettyIdShopView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("靓号商城")
+        .ocHidesTabBar()
         .refreshable {
             await reloadCurrent()
             if targetType == "group" {

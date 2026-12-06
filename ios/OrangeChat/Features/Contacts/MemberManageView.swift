@@ -168,6 +168,7 @@ struct MemberManageView: View {
             }
         }
         .ocNavigationTitle("成员管理", subtitle: groupName.isEmpty ? nil : groupName)
+        .ocHidesTabBar()
         .task { await load() }
         .onAppear {
             guard detail != nil else { return }

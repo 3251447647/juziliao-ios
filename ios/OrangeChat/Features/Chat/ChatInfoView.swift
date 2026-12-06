@@ -196,6 +196,7 @@ struct ChatInfoView: View {
                 .ignoresSafeArea()
         )
         .ocNavigationTitle(current.isGroup ? "聊天信息" : "聊天详情")
+        .ocHidesTabBar()
         .onChange(of: editGroupNickname) { (value: String) in
             if value.count > 20 {
                 editGroupNickname = String(value.prefix(20))
@@ -1638,6 +1639,7 @@ struct ChatInfoView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("群公告")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -1670,6 +1672,7 @@ struct ChatInfoView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("群公告")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("关闭") {
@@ -1964,6 +1967,7 @@ private struct TransferOwnerSheet: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("转让群主", subtitle: groupName.isEmpty ? nil : groupName)
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
@@ -2033,6 +2037,7 @@ struct InviteMembersView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("邀请成员")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }

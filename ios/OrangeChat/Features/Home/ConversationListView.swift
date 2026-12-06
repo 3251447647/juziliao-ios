@@ -18,6 +18,7 @@ struct ConversationListView: View {
     @State private var markingAllRead = false
     @State private var pendingDelete: Conversation?
     @State private var longPressedConversation: Conversation?
+    @State private var queuedDelete: Conversation?
     @State private var drafts: [Int: String] = [:]
     @State private var lastLongPressAt = Date.distantPast
     @State private var initialLoadFinished = false
@@ -137,6 +138,9 @@ struct ConversationListView: View {
         .navigationDestination(isPresented: $showChat) {
             if let conversation = openedConversation {
                 ChatView(conversation: conversation)
+                    .onAppear { CrashReporter.mark("navDest.appear id=\(conversation.id)") }
+            } else {
+                Color.clear
             }
         }
         .navigationDestination(isPresented: $showCreateGroup) {
@@ -169,31 +173,29 @@ struct ConversationListView: View {
                 pendingDelete = nil
             }
         }
-        .confirmationDialog(
-            longPressedConversation?.title ?? "会话操作",
-            isPresented: Binding(
-                get: { longPressedConversation != nil },
-                set: { if !$0 { longPressedConversation = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            if let conversation = longPressedConversation {
-                Button(conversation.isPinned ? "取消置顶" : "置顶") {
+        .sheet(item: $longPressedConversation, onDismiss: {
+            // 删除会话：等弹层完全收起后再弹确认框，避免同屏两个模态冲突。
+            if let queued = queuedDelete {
+                queuedDelete = nil
+                pendingDelete = queued
+            }
+        }) { conversation in
+            ConversationActionSheet(
+                conversation: conversation,
+                currentUserId: app.me?.id ?? 0,
+                onTogglePinned: {
                     longPressedConversation = nil
                     Task { await app.togglePinned(conversation) }
-                }
-                Button(conversation.isMuted ? "取消免打扰" : "免打扰") {
+                },
+                onToggleMuted: {
                     longPressedConversation = nil
                     Task { await app.toggleMuted(conversation) }
-                }
-                Button("删除", role: .destructive) {
+                },
+                onDelete: {
+                    queuedDelete = conversation
                     longPressedConversation = nil
-                    pendingDelete = conversation
                 }
-            }
-            Button("取消", role: .cancel) {
-                longPressedConversation = nil
-            }
+            )
         }
         .task {
             @MainActor in
@@ -445,6 +447,122 @@ struct ConversationListView: View {
             }
             .tint(OCTheme.primary)
         }
+    }
+}
+
+/// 首页会话长按底部弹层：对齐 Android 的 JuziActionSheet（圆角卡片 + 图标行 + 底部取消）。
+private struct ConversationActionSheet: View {
+    let conversation: Conversation
+    let currentUserId: Int
+    let onTogglePinned: () -> Void
+    let onToggleMuted: () -> Void
+    let onDelete: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    private var subtitle: String {
+        let parts = Format.conversationPreviewParts(conversation, currentUserId: currentUserId)
+        let text = (parts.prefix + parts.body).trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "暂无消息" : text
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(conversation.title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 22)
+
+            VStack(spacing: 0) {
+                actionRow(
+                    icon: "pin.fill",
+                    title: conversation.isPinned ? "取消置顶" : "置顶会话",
+                    danger: false,
+                    action: onTogglePinned
+                )
+                rowDivider
+                actionRow(
+                    icon: "bell.slash.fill",
+                    title: conversation.isMuted ? "取消免打扰" : "消息免打扰",
+                    danger: false,
+                    action: onToggleMuted
+                )
+                rowDivider
+                actionRow(
+                    icon: "trash.fill",
+                    title: "删除会话",
+                    danger: true,
+                    action: onDelete
+                )
+            }
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 18)
+
+            Button {
+                dismiss()
+            } label: {
+                Text("取消")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(OCTheme.text)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(OCTheme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18)
+        }
+        .padding(.top, 10)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
+        .background(OCTheme.background)
+        .presentationDetents([.height(360)])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var rowDivider: some View {
+        Rectangle()
+            .fill(OCTheme.separator.opacity(0.55))
+            .frame(height: 0.5)
+            .padding(.leading, 60)
+    }
+
+    private func actionRow(
+        icon: String,
+        title: String,
+        danger: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(danger ? OCTheme.danger.opacity(0.10) : OCTheme.primary.opacity(0.12))
+                        .frame(width: 34, height: 34)
+                    Image(systemName: icon)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(danger ? OCTheme.danger : OCTheme.primary)
+                }
+                Text(title)
+                    .font(.system(size: 15))
+                    .foregroundColor(danger ? OCTheme.danger : OCTheme.text)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

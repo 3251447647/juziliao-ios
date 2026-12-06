@@ -104,6 +104,7 @@ struct DeleteAccountView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("注销账号")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .onAppear {
             focused = true

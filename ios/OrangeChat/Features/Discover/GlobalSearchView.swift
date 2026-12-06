@@ -175,6 +175,7 @@ struct GlobalSearchView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("搜一搜")
+        .ocHidesTabBar()
         .navigationDestination(isPresented: $showChat) {
             if let chatConversation {
                 ChatView(conversation: chatConversation)

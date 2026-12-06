@@ -110,6 +110,7 @@ struct UserMomentsView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("TA 的动态")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {

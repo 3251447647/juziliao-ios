@@ -63,6 +63,7 @@ struct GroupBlacklistView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("黑名单管理")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .refreshable {
             await load(showLoading: false)

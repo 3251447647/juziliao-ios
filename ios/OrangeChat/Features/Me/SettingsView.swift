@@ -122,6 +122,7 @@ struct SettingsView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("设置")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .navigationDestination(isPresented: $showDeleteAccount) {
             DeleteAccountView()

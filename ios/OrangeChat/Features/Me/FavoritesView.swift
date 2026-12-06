@@ -86,6 +86,7 @@ struct FavoritesView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("我的收藏")
+        .ocHidesTabBar()
         .task {
             if app.conversations.isEmpty {
                 await app.refreshConversations()

@@ -78,6 +78,7 @@ struct AddFriendView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("添加好友")
+        .ocHidesTabBar()
         .navigationDestination(isPresented: $showProfile) {
             if let profileUserId {
                 UserProfileView(userId: profileUserId)
@@ -420,6 +421,7 @@ struct AddFriendView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("添加到通讯录")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {

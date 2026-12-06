@@ -87,6 +87,7 @@ struct GroupJoinRequestsView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("进群申请", subtitle: groupName.isEmpty ? nil : groupName)
+        .ocHidesTabBar()
         .refreshable {
             await load()
         }

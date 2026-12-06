@@ -75,6 +75,7 @@ struct GroupListView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("群聊")
+        .ocHidesTabBar()
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 NavigationLink(destination: GroupSearchView()) {

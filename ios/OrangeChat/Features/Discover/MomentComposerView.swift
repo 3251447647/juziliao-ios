@@ -43,6 +43,7 @@ struct MomentComposerView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("发布动态")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {

@@ -51,6 +51,7 @@ struct GroupMeetingStartView: View {
             }
         }
         .navigationTitle("发起群会议")
+        .ocHidesTabBar()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {

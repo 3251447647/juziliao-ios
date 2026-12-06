@@ -82,6 +82,7 @@ struct VipShopView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("会员商城")
+        .ocHidesTabBar()
         .refreshable {
             await load()
         }

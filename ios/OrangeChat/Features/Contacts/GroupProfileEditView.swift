@@ -78,6 +78,7 @@ struct GroupProfileEditView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("编辑群资料")
+        .ocHidesTabBar()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if isOwner {

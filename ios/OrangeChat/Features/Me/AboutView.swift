@@ -80,6 +80,7 @@ struct AboutView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("关于橘子聊")
+        .ocHidesTabBar()
         .task {
             await app.loadPublicConfig()
         }

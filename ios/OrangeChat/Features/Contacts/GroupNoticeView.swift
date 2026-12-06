@@ -90,6 +90,7 @@ struct GroupNoticeView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("群公告", subtitle: displaySubtitle.isEmpty ? nil : displaySubtitle)
+        .ocHidesTabBar()
         .toolbar {
             if isManager && !editing && detail != nil {
                 ToolbarItem(placement: .navigationBarTrailing) {

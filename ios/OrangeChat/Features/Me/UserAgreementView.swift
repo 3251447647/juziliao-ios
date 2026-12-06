@@ -70,6 +70,7 @@ struct LegalDocumentPage: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle(navigationTitle)
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
     }
 }

@@ -31,11 +31,11 @@ struct RegisterView: View {
     @State private var showPrivacy = false
 
     private var emailEnabled: Bool {
-        app.publicConfig?.emailEnabled ?? false
+        app.publicConfig?.emailVerificationEnabled ?? false
     }
 
     private var emailAvailable: Bool {
-        app.publicConfig?.emailAvailable ?? false
+        app.publicConfig?.emailVerificationAvailable ?? false
     }
 
     /// 与 Android 一致：只要求必填项非空，具体格式在提交时由 InputCheck 校验。

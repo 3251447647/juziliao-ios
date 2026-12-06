@@ -94,6 +94,7 @@ struct GroupQrView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("群二维码")
+        .ocHidesTabBar()
         .task(id: groupId) {
             await load()
         }

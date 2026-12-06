@@ -131,5 +131,6 @@ struct PrivacyPolicyView: View {
             intro: "本政策说明橘子聊如何收集、使用、存储、共享和保护你的个人信息，以及你如何管理自己的信息与权限。我们遵循合法、正当、必要和诚信原则，只处理实现产品功能所必需的信息。请在使用服务前仔细阅读。",
             sections: sections
         )
+        .ocHidesTabBar()
     }
 }

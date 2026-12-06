@@ -98,6 +98,7 @@ struct FavoriteDetailView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("收藏详情")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .safeAreaInset(edge: .bottom) { actionBar }
         .fullScreenCover(item: $viewerItem) { item in

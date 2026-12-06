@@ -135,6 +135,7 @@ struct FriendAddSettingsView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("加我为好友的方式")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .task {
             await load()

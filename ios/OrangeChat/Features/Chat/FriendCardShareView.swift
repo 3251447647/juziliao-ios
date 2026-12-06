@@ -93,6 +93,7 @@ struct FriendCardShareView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("分享好友名片")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }

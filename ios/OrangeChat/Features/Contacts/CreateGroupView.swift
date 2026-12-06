@@ -133,6 +133,7 @@ struct CreateGroupView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("发起群聊")
+        .ocHidesTabBar()
         .navigationDestination(isPresented: $showChat) {
             if let createdConversation {
                 ChatView(conversation: createdConversation)

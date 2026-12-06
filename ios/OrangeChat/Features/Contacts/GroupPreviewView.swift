@@ -91,6 +91,7 @@ struct GroupPreviewView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("群资料")
+        .ocHidesTabBar()
         .onAppear {
             conversation = app.conversations.first(where: { $0.groupId == group.id })
         }

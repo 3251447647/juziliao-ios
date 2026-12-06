@@ -90,6 +90,7 @@ struct GroupNoticesView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("群聊通知")
+        .ocHidesTabBar()
         .refreshable {
             await app.refreshNotices()
             await loadPendingJoinRequestCount()
@@ -390,6 +391,7 @@ struct GroupJoinRequestsHubView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("进群申请")
+        .ocHidesTabBar()
         .task {
             await app.refreshConversations()
         }

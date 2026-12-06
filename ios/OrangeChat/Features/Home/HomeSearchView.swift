@@ -142,6 +142,7 @@ struct HomeSearchView: View {
         .background(OCTheme.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        .ocHidesTabBar()
         .navigationDestination(isPresented: $showChat) {
             if let conversation = chatConversation {
                 ChatView(conversation: conversation)

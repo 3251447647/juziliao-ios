@@ -258,6 +258,7 @@ struct ChatView: View {
     @FocusState private var inputFocused: Bool
 
     init(conversation: Conversation) {
+        CrashReporter.mark("ChatView.init id=\(conversation.id)")
         self.conversation = conversation
         _lastReadSent = State(initialValue: ChatReadReceiptStore.value(for: conversation.id))
     }
@@ -667,7 +668,8 @@ struct ChatView: View {
     }
 
     private var chatBase: some View {
-        messageList
+        let _ = CrashReporter.markOnce("chatBase")
+        return messageList
             .simultaneousGesture(
                 DragGesture(minimumDistance: 20)
                     .onEnded { value in
@@ -1056,7 +1058,8 @@ struct ChatView: View {
     }
 
     private var chatSheets: some View {
-        chatRealtimeMore
+        let _ = CrashReporter.markOnce("chatSheets")
+        return chatRealtimeMore
             .photosPicker(
                 isPresented: $showPhotoPicker,
                 selection: $photoItems,
@@ -1235,7 +1238,8 @@ struct ChatView: View {
     // MARK: - 消息列表
 
     private var messageList: some View {
-        GeometryReader { viewport in
+        let _ = CrashReporter.markOnce("messageList")
+        return GeometryReader { viewport in
             ScrollViewReader { proxy in
                 let mentions = mentionDirectory
                 ScrollView {

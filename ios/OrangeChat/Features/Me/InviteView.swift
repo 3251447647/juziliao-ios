@@ -45,6 +45,7 @@ struct InviteView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("邀请好友")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .task {
             await loadAll(showLoading: true)

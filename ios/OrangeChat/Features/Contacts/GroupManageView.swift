@@ -100,6 +100,7 @@ struct GroupManageView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("群管理", subtitle: titleText)
+        .ocHidesTabBar()
         .task {
             await load()
         }

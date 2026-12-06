@@ -165,6 +165,7 @@ struct RechargeView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("橘子币充值")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .refreshable {
             await refresh()

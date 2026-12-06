@@ -113,6 +113,7 @@ struct UserProfileView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("个人资料")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .toolbar {
             if !isSelf || (groupId ?? 0) > 0 {
@@ -807,6 +808,7 @@ struct UserProfileView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("添加到通讯录")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {

@@ -308,7 +308,7 @@ struct ContactsView: View {
         ScrollView {
             VStack(spacing: 14) {
                 HStack(spacing: 4) {
-                    Text("分组")
+                    Text("我的分组（\(contactGroups.count)）")
                         .font(.system(size: 12))
                         .foregroundColor(OCTheme.secondaryText)
                     Spacer()
@@ -384,14 +384,12 @@ struct ContactsView: View {
                         Task { await loadContactGroups() }
                     }
                 } else if contactGroups.isEmpty {
-                    compactEmptyHint(
-                        icon: "folder.badge.plus",
-                        title: "还没有自建分组",
-                        actionTitle: "新建分组"
-                    ) {
-                        groupNameInput = ""
-                        groupNameDialog = .create
-                    }
+                    Text("还没有自定义分组，点右上角「新建分组」按关系归类好友")
+                        .font(.system(size: 12))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
                 }
 
                 Color.clear
@@ -407,11 +405,11 @@ struct ContactsView: View {
     private func groupListRow(icon: String, name: String, count: Int) -> some View {
         HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(OCTheme.primary.opacity(0.12))
-                    .frame(width: 38, height: 38)
+                    .frame(width: 40, height: 40)
                 Image(systemName: icon)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.system(size: 21, weight: .medium))
                     .foregroundColor(OCTheme.primary)
             }
             Text(name)
@@ -524,7 +522,7 @@ struct ContactsView: View {
             OCAvatar(
                 url: friend.user.avatar,
                 size: 48,
-                corner: 10,
+                corner: 14,
                 name: friend.displayName,
                 vipLevel: vipLevel,
                 pretty: pretty,
@@ -565,17 +563,13 @@ struct ContactsView: View {
 
     private func signatureText(_ friend: Friend) -> String {
         let signature = (friend.user.signature ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return signature.isEmpty ? "暂无签名" : signature
+        if !signature.isEmpty { return signature }
+        return friend.user.online == true ? "在线" : "离线"
     }
 
     private var groupChatContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                groupSearchEntry
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
-
                 if app.conversationLoading && groupConversations.isEmpty {
                     OCSkeletonList(count: 6)
                         .padding(.top, 4)
@@ -625,30 +619,6 @@ struct ContactsView: View {
         }
     }
 
-    /// 群聊 tab 顶部搜索入口：跳「加入群聊」，可按群名/群靓号查找到后申请。
-    private var groupSearchEntry: some View {
-        NavigationLink(destination: GroupSearchView()) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText)
-                Text("搜索群聊 / 群号")
-                    .font(.system(size: 14))
-                    .foregroundColor(OCTheme.secondaryText)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText.opacity(0.5))
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 42)
-            .background(OCTheme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
     private var groupHeader: some View {
         HStack(spacing: 4) {
             Text("我的群聊（\(groupConversations.count)）")
@@ -684,7 +654,7 @@ struct ContactsView: View {
             OCAvatar(
                 url: conversation.avatar,
                 size: 48,
-                corner: 12,
+                corner: 14,
                 name: title,
                 isGroup: true,
                 pretty: pretty,
@@ -758,8 +728,8 @@ struct ContactsView: View {
                     }
                 } label: {
                     Text(letter)
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundColor(enabled ? OCTheme.primary : OCTheme.secondaryText.opacity(0.35))
+                        .font(.system(size: 9))
+                        .foregroundColor(enabled ? OCTheme.secondaryText : OCTheme.secondaryText.opacity(0.35))
                         .frame(width: 18, height: 13)
                         .contentShape(Rectangle())
                 }
@@ -769,9 +739,7 @@ struct ContactsView: View {
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 2)
-        .background(OCTheme.fieldBackground.opacity(0.92))
-        .clipShape(Capsule())
-        .padding(.trailing, 2)
+        .padding(.trailing, 4)
     }
 
     // MARK: - 分组数据

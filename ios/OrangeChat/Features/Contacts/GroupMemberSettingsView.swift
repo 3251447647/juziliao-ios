@@ -120,6 +120,7 @@ struct GroupMemberSettingsView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("群成员设置", subtitle: groupName.isEmpty ? nil : groupName)
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .task { await load() }
         .onChange(of: editNickname) { value in

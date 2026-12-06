@@ -79,6 +79,7 @@ struct NewFriendsView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("新的朋友")
+        .ocHidesTabBar()
         .task {
             await load()
             loading = false

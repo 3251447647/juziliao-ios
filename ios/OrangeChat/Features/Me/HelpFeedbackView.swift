@@ -159,6 +159,7 @@ struct HelpFeedbackView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("帮助与反馈")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
         .refreshable {

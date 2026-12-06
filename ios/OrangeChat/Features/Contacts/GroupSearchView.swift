@@ -79,6 +79,7 @@ struct GroupSearchView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("加入群聊")
+        .ocHidesTabBar()
     }
 
     private func groupRow(_ group: GroupSummary) -> some View {

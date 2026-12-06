@@ -134,6 +134,7 @@ struct WalletView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("橘子币钱包")
+        .ocHidesTabBar()
         .refreshable {
             await load(reloadTransactions: true)
         }

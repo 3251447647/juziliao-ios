@@ -126,6 +126,7 @@ struct NoticesView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle(scope.navigationTitle)
+        .ocHidesTabBar()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button("全部已读") {

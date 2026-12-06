@@ -82,6 +82,7 @@ struct GroupShareView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("分享群名片")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }

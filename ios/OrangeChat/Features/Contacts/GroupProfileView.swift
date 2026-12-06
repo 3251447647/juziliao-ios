@@ -99,6 +99,7 @@ struct GroupProfileView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("群资料")
+        .ocHidesTabBar()
         .toolbar {
             if !isBanned {
                 ToolbarItem(placement: .navigationBarTrailing) {

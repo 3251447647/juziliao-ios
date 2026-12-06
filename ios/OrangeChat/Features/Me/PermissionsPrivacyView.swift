@@ -77,6 +77,7 @@ struct PermissionsPrivacyView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("权限与隐私")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
     }
 
@@ -187,6 +188,7 @@ struct PermissionsManagementView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("权限管理")
+        .ocHidesTabBar()
         .toolbar(.visible, for: .navigationBar)
     }
 }

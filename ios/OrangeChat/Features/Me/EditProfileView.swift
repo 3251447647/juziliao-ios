@@ -134,6 +134,7 @@ struct EditProfileView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(OCTheme.background.ignoresSafeArea())
         .ocNavigationTitle("编辑资料")
+        .ocHidesTabBar()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 Rectangle()
@@ -570,6 +571,7 @@ struct EditProfileView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle(currentEmail.isEmpty ? "绑定邮箱" : "更换邮箱")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -632,6 +634,7 @@ struct EditProfileView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle("修改登录密码")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -708,6 +711,7 @@ struct EditProfileView: View {
             }
             .background(OCTheme.background.ignoresSafeArea())
             .ocNavigationTitle(hasPaymentPassword ? "修改支付密码" : "设置支付密码")
+            .ocHidesTabBar()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {

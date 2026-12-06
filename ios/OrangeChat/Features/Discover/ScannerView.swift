@@ -42,6 +42,7 @@ struct ScannerView: View {
                 topBar
             }
             .toolbar(.hidden, for: .navigationBar)
+            .ocHidesTabBar()
             .navigationDestination(isPresented: $showProfile) {
                 if let targetUserId {
                     UserProfileView(userId: targetUserId)

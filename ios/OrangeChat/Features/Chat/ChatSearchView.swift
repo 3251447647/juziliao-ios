@@ -111,6 +111,7 @@ struct ChatSearchView: View {
             "查找聊天记录",
             subtitle: pageSubtitle
         )
+        .ocHidesTabBar()
         .task {
             await load()
             focusSearchField()

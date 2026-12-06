@@ -10,7 +10,8 @@ import UIKit
 private let ocCrashBreadcrumbCapacity = 512
 private let ocCrashBacktraceCapacity = 64
 
-private var ocCrashSignalPath = [CChar]()
+/// install() 时用 strdup 分配，信号上下文里只读这个裸指针（不碰 Swift Array/String）。
+private var ocCrashSignalPath: UnsafeMutablePointer<CChar>?
 private var ocCrashBreadcrumb = UnsafeMutablePointer<CChar>.allocate(capacity: ocCrashBreadcrumbCapacity)
 private var ocCrashBreadcrumbLength = 0
 private var ocCrashBacktrace = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: ocCrashBacktraceCapacity)
@@ -49,23 +50,24 @@ private func ocSignalWriteInt(_ fd: Int32, _ value: Int64) {
 }
 
 /// 致命信号：先落盘崩溃现场，再把信号交还系统默认处理，避免吞掉崩溃。
+/// 这里只碰 install() 预分配好的 C 缓冲与裸指针，避免 Swift 容器在信号上下文里加锁/分配。
 private func ocHandleFatalSignal(_ code: Int32) {
-    ocCrashSignalPath.withUnsafeBufferPointer { path in
-        guard let base = path.baseAddress else { return }
-        let fd = open(base, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
-        guard fd >= 0 else { return }
-        ocSignalWrite(fd, "signal=")
-        ocSignalWriteInt(fd, Int64(code))
-        ocSignalWrite(fd, "\nbreadcrumb=")
-        if ocCrashBreadcrumbLength > 0 {
-            _ = write(fd, ocCrashBreadcrumb, ocCrashBreadcrumbLength)
+    if let path = ocCrashSignalPath {
+        let fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        if fd >= 0 {
+            ocSignalWrite(fd, "signal=")
+            ocSignalWriteInt(fd, Int64(code))
+            ocSignalWrite(fd, "\nbreadcrumb=")
+            if ocCrashBreadcrumbLength > 0 {
+                _ = write(fd, ocCrashBreadcrumb, ocCrashBreadcrumbLength)
+            }
+            ocSignalWrite(fd, "\nstack:\n")
+            let frames = ocBacktrace(ocCrashBacktrace, Int32(ocCrashBacktraceCapacity))
+            if frames > 0 {
+                ocBacktraceSymbolsFd(ocCrashBacktrace, frames, fd)
+            }
+            _ = close(fd)
         }
-        ocSignalWrite(fd, "\nstack:\n")
-        let frames = ocBacktrace(ocCrashBacktrace, Int32(ocCrashBacktraceCapacity))
-        if frames > 0 {
-            ocBacktraceSymbolsFd(ocCrashBacktrace, frames, fd)
-        }
-        _ = close(fd)
     }
     _ = signal(code, SIG_DFL)
     _ = raise(code)
@@ -113,6 +115,8 @@ final class CrashReporter {
     private static let breadcrumbLimit = 8
 
     private static let stateLock = NSLock()
+    private static let onceLock = NSLock()
+    private static var onceKeys: Set<String> = []
     private static var installed = false
     private static var uploading = false
 
@@ -136,8 +140,10 @@ final class CrashReporter {
         cachedSystemVersion = UIDevice.current.systemVersion
         cachedDevice = UIDevice.current.model
 
-        // 预先准备信号 handler 需要的 C 缓冲。
-        ocCrashSignalPath = Array(fileURL(signalFileName).path.utf8CString)
+        // 预先准备信号 handler 需要的 C 缓冲；路径用 strdup 固化成裸指针。
+        if ocCrashSignalPath == nil {
+            ocCrashSignalPath = strdup(fileURL(signalFileName).path)
+        }
         ocCrashBreadcrumb.initialize(repeating: 0, count: ocCrashBreadcrumbCapacity)
         ocCrashNumberBuffer.initialize(repeating: 0, count: 24)
 
@@ -150,6 +156,15 @@ final class CrashReporter {
         _ = signal(SIGILL, ocHandleFatalSignal)
         _ = signal(SIGFPE, ocHandleFatalSignal)
         _ = signal(SIGTRAP, ocHandleFatalSignal)
+    }
+
+    /// 同一 key 进程内只落一条，供视图 body 求值路径做一次性定位（避免每次重算都刷屏）。
+    static func markOnce(_ key: String) {
+        onceLock.lock()
+        let isFirst = onceKeys.insert(key).inserted
+        onceLock.unlock()
+        guard isFirst else { return }
+        mark(key)
     }
 
     /// 记录崩溃前的操作轨迹：内存里保留最近 8 条，同时把最后一条同步到信号可读缓冲。
