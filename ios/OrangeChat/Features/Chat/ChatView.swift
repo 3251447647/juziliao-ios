@@ -622,13 +622,13 @@ struct ChatView: View {
             if isGroup {
                 // 有群靓号时只展示「群靓」胶囊，不把群靓号号码塞进徽章。
                 if !current.groupPrettyNumber.isEmpty {
-                    OCGroupPrettyBadge(height: 15)
+                    OCGroupPrettyBadge(height: 15, animated: false)
                 } else if !current.groupNumber.isEmpty {
                     OCOrangeIdBadge(number: current.groupNumber, pretty: false, height: 15)
                 }
             } else {
                 if current.effectivePeerVipLevel > 0 {
-                    OCVipBadge(level: current.effectivePeerVipLevel, height: 13)
+                    OCVipBadge(level: current.effectivePeerVipLevel, height: 13, animated: false, shimmer: false)
                 }
                 if current.peerIsPretty, !peerOrangeId.isEmpty {
                     OCPersonalPrettyBadge(number: peerOrangeId, height: 15)
@@ -703,52 +703,61 @@ struct ChatView: View {
     }
 
     private var chatNavigation: some View {
+        // 二级页面全部改为 sheet：
+        // 在 NavigationStack 里再挂多个 navigationDestination(isPresented:) 会让
+        // NavigationAuthority 反复重建路径，iOS 新版本上会直接把主线程拖死。
         return chatBase
-            .navigationDestination(isPresented: $showLookupUser) {
+            .sheet(isPresented: $showLookupUser) {
                 if let lookupUserId {
-                    UserProfileView(userId: lookupUserId, groupId: profileGroupId)
+                    NavigationStack {
+                        UserProfileView(userId: lookupUserId, groupId: profileGroupId)
+                    }
                 }
             }
-            .navigationDestination(isPresented: $showVipShop) {
-                VipShopView()
+            .sheet(isPresented: $showVipShop) {
+                NavigationStack { VipShopView() }
             }
-            .navigationDestination(isPresented: $showLookupGroup) {
+            .sheet(isPresented: $showLookupGroup) {
                 if let lookupGroup {
-                    GroupPreviewView(group: lookupGroup)
+                    NavigationStack { GroupPreviewView(group: lookupGroup) }
                 }
             }
-            .navigationDestination(
+            .sheet(
                 isPresented: Binding(
                     get: { groupCardId != nil },
                     set: { if !$0 { groupCardId = nil } }
                 )
             ) {
                 if let groupCardId {
-                    GroupProfileView(groupId: groupCardId)
+                    NavigationStack { GroupProfileView(groupId: groupCardId) }
                 }
             }
-            .navigationDestination(
+            .sheet(
                 isPresented: Binding(
                     get: { groupCardPreview != nil },
                     set: { if !$0 { groupCardPreview = nil } }
                 )
             ) {
                 if let groupCardPreview {
-                    GroupPreviewView(group: groupCardPreview)
+                    NavigationStack { GroupPreviewView(group: groupCardPreview) }
                 }
             }
-            .navigationDestination(isPresented: $showGroupNotice) {
+            .sheet(isPresented: $showGroupNotice) {
                 if let gid = current.groupId {
-                    GroupNoticeView(groupId: gid, groupName: current.title, canManage: isGroupManager)
+                    NavigationStack {
+                        GroupNoticeView(groupId: gid, groupName: current.title, canManage: isGroupManager)
+                    }
                 }
             }
-            .navigationDestination(isPresented: $showGroupMeetingStart) {
+            .sheet(isPresented: $showGroupMeetingStart) {
                 if let groupId = current.groupId {
-                    GroupMeetingStartView(
-                        groupId: groupId,
-                        groupName: current.title,
-                        groupAvatar: current.avatar
-                    )
+                    NavigationStack {
+                        GroupMeetingStartView(
+                            groupId: groupId,
+                            groupName: current.title,
+                            groupAvatar: current.avatar
+                        )
+                    }
                 }
             }
             .confirmationDialog(
