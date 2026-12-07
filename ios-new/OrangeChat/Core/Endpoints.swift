@@ -4,7 +4,7 @@ import Foundation
 /// OrangeChatAPIBase / OrangeChatWSBase 覆盖（联调时改这里即可）。
 ///
 /// 约定：
-/// - 不使用 `URL(string:)!`，任何非法配置都回退到默认地址；
+/// - 不使用强制解包的 URL 构造，任何非法配置都回退到默认地址；
 /// - 默认地址本身也按「可解析」校验，解析失败时返回本地占位 URL，
 ///   调用方据此直接报「服务器地址不可用」，而不是崩在启动路径。
 enum Endpoints {

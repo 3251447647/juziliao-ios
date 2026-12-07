@@ -72,7 +72,8 @@ private struct ServerErrorBody: Decodable {
 ///
 /// 线程约定：对外方法都是 async，回调发生在各自启动的 async 上下文中；
 /// UI 侧持有本类的 `AppState` 是 `@MainActor`，因此所有状态回写都在主线程。
-final class APIClient: @unchecked Sendable {
+@MainActor
+final class APIClient {
     static let shared = APIClient()
 
     private enum RefreshOutcome: Sendable {
@@ -298,9 +299,11 @@ final class APIClient: @unchecked Sendable {
     }
 
     private static func parseError(_ data: Data) -> ServerErrorBody? {
-        (try? JSONDecoder().decode(APIEnvelope<EmptyResponse>.self, from: data))?.error.map {
-            ServerErrorBody(code: $0.code, message: $0.message)
+        guard let envelope = try? JSONDecoder().decode(APIEnvelope<EmptyResponse>.self, from: data),
+              let payload = envelope.error else {
+            return nil
         }
+        return ServerErrorBody(code: payload.code, message: payload.message)
     }
 
     private func usedToken(from request: URLRequest) -> String? {

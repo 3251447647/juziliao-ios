@@ -1,4 +1,5 @@
 import SwiftUI
+import Foundation
 import UIKit
 import ImageIO
 
@@ -81,6 +82,7 @@ struct OCAvatar: View {
             }
         }
         .task(id: taskKey) {
+            image = nil
             await load()
         }
     }

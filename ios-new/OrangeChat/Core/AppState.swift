@@ -45,7 +45,11 @@ final class AppState: ObservableObject {
     private var sessionEpoch = 0
     private var configLoadedAt: Date?
 
-    init(api: APIClient = .shared, realtime: RealtimeClient = .shared) {
+    init() {
+        self.init(api: APIClient.shared, realtime: RealtimeClient.shared)
+    }
+
+    init(api: APIClient, realtime: RealtimeClient) {
         self.api = api
         self.realtime = realtime
         realtime.onEvent = { [weak self] event in

@@ -312,7 +312,7 @@ struct UserPayload: Decodable {
 }
 
 struct UserDetail: Decodable {
-    var user: User
+    var user: User = User()
     var isFriend: Bool?
     var requestPending: Bool?
     var friendAddMode: String?
@@ -348,7 +348,7 @@ struct UserListResponse: Decodable {
 /// POST /auth/login、/auth/register、/auth/refresh：{token, user(selfUser)}。
 struct AuthResponse: Decodable {
     var token: String
-    var user: User
+    var user: User = User()
 
     private enum CodingKeys: String, CodingKey { case token, user }
 
@@ -518,6 +518,9 @@ struct Message: Codable, Hashable, Identifiable {
     var senderGroupRole: String?
     var clientId: String?
     var replyTo: ReplyTo?
+    /// 服务端当前版本不下发这两个字段；保留以便新服务端直接透传。
+    var mediaWidth: Int?
+    var mediaHeight: Int?
     var createdAt: Int64 = 0
 
     init() {}
@@ -525,7 +528,8 @@ struct Message: Codable, Hashable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, conversationId, senderId, sender, type, content, mediaUrl, duration
         case recalled, recalledBy, canRecall, senderVipLevel, senderPretty, senderOrangeId
-        case senderOnline, senderGroupNickname, senderGroupRole, clientId, replyTo, createdAt
+        case senderOnline, senderGroupNickname, senderGroupRole, clientId, replyTo
+        case mediaWidth, mediaHeight, createdAt
     }
 
     init(from decoder: Decoder) throws {
@@ -1476,7 +1480,7 @@ struct Group: Codable, Hashable, Identifiable {
 
 /// groupMemberObject：{user, role, isAdmin, joinedAt, mutedUntil, groupNickname}。
 struct GroupMember: Codable, Hashable, Identifiable {
-    var user: User
+    var user: User = User()
     var role: String?
     var isAdmin: Bool?
     var joinedAt: Int64?
