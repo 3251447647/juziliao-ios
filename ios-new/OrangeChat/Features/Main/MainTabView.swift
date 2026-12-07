@@ -3,16 +3,12 @@ import SwiftUI
 @MainActor
 struct MainTabView: View {
     @EnvironmentObject private var app: AppState
-    @ObservedObject private var router = ChatRouter.shared
     @State private var selection = 0
 
     var body: some View {
         TabView(selection: $selection) {
             NavigationStack {
                 HomeView()
-                    .navigationDestination(item: $router.conversationId) { id in
-                        ChatView(conversationId: id)
-                    }
             }
             .tabItem {
                 Label("首页", systemImage: "bubble.left.and.bubble.right.fill")

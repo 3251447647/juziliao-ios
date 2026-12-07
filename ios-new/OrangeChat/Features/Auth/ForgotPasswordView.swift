@@ -291,7 +291,7 @@ struct ForgotPasswordView: View {
         loading = true
         Task {
             do {
-                try await APIClient.shared.post(
+                let _: EmptyResponse = try await APIClient.shared.post(
                     "/auth/reset-password",
                     body: [
                         "email": email.trimmingCharacters(in: .whitespacesAndNewlines),

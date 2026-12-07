@@ -73,6 +73,7 @@ private enum ConversationRowBuilder {
 /// 消息 Tab：会话列表。置顶在前、下拉刷新、点击进入聊天、长按出操作面板。
 struct HomeView: View {
     @EnvironmentObject private var app: AppState
+    @ObservedObject private var router = ChatRouter.shared
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var rows: [ConversationRowModel] = []
@@ -84,6 +85,9 @@ struct HomeView: View {
 
     var body: some View {
         content
+            .navigationDestination(item: $router.conversationId) { id in
+                ChatView(conversationId: id)
+            }
             .background(OCTheme.background.ignoresSafeArea())
             .navigationTitle("橘子聊")
             .navigationBarTitleDisplayMode(.inline)
