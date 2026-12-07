@@ -37,7 +37,7 @@ jobs:
           chmod +x xcodegen-bin/xcodegen
 
       - name: Generate Xcode project
-        working-directory: ios
+        working-directory: ios-new
         run: ../xcodegen-bin/xcodegen generate
 
       - name: Show toolchain
@@ -54,11 +54,11 @@ jobs:
           restore-keys: spm-
 
       - name: Resolve Swift packages
-        working-directory: ios
+        working-directory: ios-new
         run: xcodebuild -resolvePackageDependencies -project OrangeChat.xcodeproj -scheme OrangeChat -clonedSourcePackagesDirPath ../.spm-cache
 
       - name: Build (fail on any compile error)
-        working-directory: ios
+        working-directory: ios-new
         run: |
           set -euo pipefail
           # 用 sink 编译（不产出产物）快速暴露语法错误，比整套 build 更快。
@@ -85,7 +85,7 @@ jobs:
       - name: Verify app bundle
         run: |
           set -euo pipefail
-          APP=$(find ios/build/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          APP=$(find ios-new/build/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -1)
           if [ -z "$APP" ]; then echo "未找到 .app"; exit 1; fi
           echo "APP=$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")" >> "$GITHUB_ENV"
           EXP=$(/usr/libexec/PlistBuddy -c "Print CFBundleExecutable" "$APP/Info.plist")
@@ -116,6 +116,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Juziliao-unsigned-ipa
-          path: ios/Juziliao-*-unsigned.ipa
+          path: ios-new/Juziliao-*-unsigned.ipa
           if-no-files-found: error
           compression-level: 0
