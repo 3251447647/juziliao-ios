@@ -56,11 +56,10 @@ struct FavoriteDetailView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 12) {
-                    headerCard
-                    metaCard
+                    infoCard
                     contentCard
                 }
-                .padding(16)
+                .padding(14)
             }
             actionBar
         }
@@ -89,99 +88,81 @@ struct FavoriteDetailView: View {
         }
     }
 
-    private var headerCard: some View {
-        HStack(spacing: 12) {
-            OCIconTile(
-                icon: favorite.conversationType == "group" ? "person.3.fill" : "bubble.left.fill",
-                size: 46
-            )
-            VStack(alignment: .leading, spacing: 3) {
-                Text(conversationTitle)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                Text(favorite.conversationType == "group" ? "群聊收藏" : "聊天收藏")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.secondaryText)
-            }
-            Spacer(minLength: 6)
-        }
-        .padding(14)
-        .ocCardStyle()
-    }
-
-    private var metaCard: some View {
-        OCSectionCard {
-            VStack(spacing: 0) {
-                metaRow("收藏时间", favoriteTime)
-                OCDivider()
-                metaRow("发送者", message.senderName)
-                OCDivider()
-                metaRow("消息类型", typeName)
-            }
-        }
-    }
-
-    private func metaRow(_ title: String, _ value: String) -> some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .font(.system(size: 13))
-                .foregroundColor(OCTheme.secondaryText)
-            Spacer(minLength: 10)
-            Text(value.isEmpty ? "—" : value)
-                .font(.system(size: 13, weight: .medium))
+    /// 信息卡：16 SemiBold 会话标题 + 3 行「标签 12.5 / 值 13」。
+    private var infoCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(conversationTitle)
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(OCTheme.text)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            detailLine("收藏时间", TimeText.full(favorite.createdAt ?? message.createdAt))
+            detailLine("发送者", message.senderName)
+            detailLine("消息类型", typeName)
         }
         .padding(.horizontal, 16)
-        .frame(height: 46)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private var contentCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("完整内容")
-                .font(.system(size: 12, weight: .medium))
+    private func detailLine(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(label)
+                .font(.system(size: 12.5))
                 .foregroundColor(OCTheme.secondaryText)
+                .frame(width: 66, alignment: .leading)
+            Text(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "—" : value)
+                .font(.system(size: 13))
+                .foregroundColor(OCTheme.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, 9)
+    }
+
+    /// 内容卡：图片 / 文本 / 语音 / 其他。
+    private var contentCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
             contentView
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .ocCardStyle()
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     @ViewBuilder
     private var contentView: some View {
-        if message.recalled == true {
-            Text("该消息已撤回，仅保留收藏记录")
-                .font(.system(size: 14))
-                .foregroundColor(OCTheme.secondaryText)
-        } else if message.isVideo {
-            videoView
+        if isImageLike {
+            imageView
+        } else if message.type == "voice" {
+            Text(message.previewText.isEmpty ? typeName : message.previewText)
+                .font(.system(size: 15))
+                .foregroundColor(OCTheme.text)
+            if let duration = message.duration, duration > 0 {
+                Text("时长 \(duration) 秒")
+                    .font(.system(size: 12))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.top, 6)
+            }
         } else {
-            switch message.type {
-            case "image":
-                imageView
-            case "voice":
-                Label("语音 \(TimeText.duration(message.duration ?? 0))", systemImage: "waveform")
-                    .font(.system(size: 15))
-                    .foregroundColor(OCTheme.text)
-            case "call", "group_notice", "system":
-                Text(plainText.isEmpty ? typeName : plainText)
-                    .font(.system(size: 15))
-                    .foregroundColor(OCTheme.text)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            default:
-                Text(plainText.isEmpty ? "暂无内容" : plainText)
-                    .font(.system(size: 15))
-                    .foregroundColor(OCTheme.text)
-                    .lineSpacing(4)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+            Text(plainText.isEmpty ? typeName : plainText)
+                .font(.system(size: 15))
+                .lineSpacing(22 - 15 - 2)
+                .foregroundColor(OCTheme.text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if message.recalled == true {
+                Text("原消息已撤回，仅保留收藏记录")
+                    .font(.system(size: 12))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.top, 6)
             }
         }
+    }
+
+    private var isImageLike: Bool {
+        (message.type == "image" || message.type == "video") && message.recalled != true
     }
 
     @ViewBuilder
@@ -202,80 +183,35 @@ struct FavoriteDetailView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+                .frame(maxHeight: 320)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
-            if !plainText.isEmpty {
-                Text(plainText)
-                    .font(.system(size: 13))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         } else {
-            Text("[图片已失效]")
-                .font(.system(size: 15))
+            Text("图片已失效")
+                .font(.system(size: 13))
                 .foregroundColor(OCTheme.secondaryText)
         }
     }
 
-    @ViewBuilder
-    private var videoView: some View {
-        if let url = mediaURL {
-            Button {
-                videoURL = url.absoluteString
-            } label: {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(OCTheme.fieldBackground)
-                            .frame(width: 64, height: 64)
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundColor(OCTheme.primary)
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("视频消息")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(OCTheme.text)
-                        Text(TimeText.duration(message.duration ?? 0))
-                            .font(.system(size: 12))
-                            .foregroundColor(OCTheme.secondaryText)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if !plainText.isEmpty {
-                Text(plainText)
-                    .font(.system(size: 13))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        } else {
-            Text("[视频已失效]")
-                .font(.system(size: 15))
-                .foregroundColor(OCTheme.secondaryText)
-        }
-    }
-
+    /// 底部操作条：40dp 胶囊、橙/红奶油底（对齐 Android `DetailAction`）。
     private var actionBar: some View {
         HStack(spacing: 8) {
-            actionButton(icon: "doc.on.doc", title: "复制", tint: OCTheme.text) {
+            actionButton(title: "复制", danger: false) {
                 copyContent()
             }
-            actionButton(icon: "star.slash", title: removing ? "取消中…" : "取消收藏", tint: OCTheme.danger) {
+            actionButton(title: removing ? "取消中…" : "取消收藏", danger: true) {
                 if !removing { showRemoveConfirm = true }
             }
             if let conversationId = message.conversationId, conversationId > 0 {
                 NavigationLink {
                     ChatView(conversationId: conversationId)
                 } label: {
-                    actionLabel(icon: "bubble.left.and.bubble.right.fill", title: "原聊天", tint: OCTheme.primary)
+                    actionLabel(title: "原聊天", danger: false)
                 }
                 .buttonStyle(.plain)
             } else {
-                actionButton(icon: "bubble.left.and.bubble.right.fill", title: "原聊天", tint: OCTheme.tertiaryText) {
+                actionButton(title: "原聊天", danger: false) {
                     app.showToast("原会话不存在或已删除")
                 }
             }
@@ -288,33 +224,25 @@ struct FavoriteDetailView: View {
         }
     }
 
-    private func actionButton(
-        icon: String,
-        title: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
+    private func actionButton(title: String, danger: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            actionLabel(icon: icon, title: title, tint: tint)
+            actionLabel(title: title, danger: danger)
         }
-        .buttonStyle(OCPressButtonStyle())
+        .buttonStyle(.plain)
         .disabled(removing)
     }
 
-    private func actionLabel(icon: String, title: String, tint: Color) -> some View {
-        VStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 17, weight: .medium))
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .lineLimit(1)
-        }
-        .foregroundColor(tint)
-        .frame(maxWidth: .infinity)
-        .frame(height: 50)
-        .background(OCTheme.fieldBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .contentShape(Rectangle())
+    private func actionLabel(title: String, danger: Bool) -> some View {
+        Text(title)
+            .font(.system(size: 13))
+            .foregroundColor(danger ? OCTheme.danger : OCTheme.orange)
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .background(danger ? OCTheme.dangerSoftFill : OCTheme.orangeSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(Rectangle())
     }
 
     private func copyContent() {

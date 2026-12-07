@@ -1,6 +1,9 @@
 import SwiftUI
+import UIKit
 
-/// 设置：通知、清缓存、关于、退出登录、注销账号。
+/// 设置：注销账号、通知、缓存、关于、协议、退出登录。
+/// 对齐 Android `SettingsScreen`：分组卡片圆角 16、行内边距 15/13、图标块 30 圆角 9、
+/// 标题 15 + 副标题 11、箭头 17、分割线左边距 54。
 struct SettingsView: View {
     @EnvironmentObject private var app: AppState
 
@@ -12,133 +15,171 @@ struct SettingsView: View {
     @State private var showDeleteConfirm = false
     @State private var deletePassword = ""
     @State private var deleting = false
+    @State private var loggingOut = false
 
     var body: some View {
-        List {
-            Section {
-                Toggle(isOn: $notifyEnabled) {
-                    notificationLabel(icon: "bell.badge.fill", title: "接收新消息通知")
-                }
-                .tint(OCTheme.primary)
-                Toggle(isOn: $notifyPreview) {
-                    notificationLabel(icon: "text.bubble.fill", title: "通知显示消息详情")
-                }
-                .tint(OCTheme.primary)
-            } header: {
-                Text("通知")
-            } footer: {
-                Text("关闭后仍可正常接收消息，只是不再弹出系统通知。")
-            }
-
-            Section("通用") {
-                Button {
-                    clearCache()
-                } label: {
-                    OCSettingRow(icon: "trash.fill", iconColor: OCTheme.warning, title: "清理缓存", showsChevron: false) {
-                        Text(Formatters.fileSize(cacheBytes))
-                            .font(.system(size: 13))
-                            .foregroundColor(OCTheme.secondaryText)
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                OCSectionCard {
+                    SettingsRow(
+                        icon: "trash.fill",
+                        title: "注销账号",
+                        subtitle: "永久删除账号与数据，不可恢复",
+                        titleColor: OCTheme.danger
+                    ) {
+                        deletePassword = ""
+                        showDeleteConfirm = true
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(OCTheme.card)
-                NavigationLink {
-                    MyQRCodeView()
-                } label: {
-                    OCSettingRow(icon: "qrcode", title: "我的二维码")
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(OCTheme.card)
-            }
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
 
-            Section("关于") {
-                OCSettingRow(icon: "info.circle.fill", iconColor: OCTheme.secondaryText, title: "当前版本", showsChevron: false) {
-                    Text(AppInfo.versionLine)
-                        .font(.system(size: 13))
-                        .foregroundColor(OCTheme.secondaryText)
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(OCTheme.card)
-                NavigationLink {
-                    AboutView()
-                } label: {
-                    OCSettingRow(icon: "doc.text.fill", iconColor: OCTheme.secondaryText, title: "关于橘子聊")
-                }
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(OCTheme.card)
-            }
-
-            Section {
-                Button(role: .destructive) {
-                    showLogoutConfirm = true
-                } label: {
-                    HStack {
-                        Spacer()
-                        Text("退出登录")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(OCTheme.danger)
-                        Spacer()
+                SettingsSectionTitle(text: "消息通知")
+                OCSectionCard {
+                    SettingsRow(
+                        icon: "bell.fill",
+                        title: "接收新消息通知",
+                        subtitle: notifyEnabled ? "系统通知：已开启" : "系统通知：已关闭"
+                    ) {
+                        notificationsButton = true
                     }
-                    .frame(height: 46)
-                }
-                .buttonStyle(.plain)
-
-                Button(role: .destructive) {
-                    deletePassword = ""
-                    showDeleteConfirm = true
-                } label: {
-                    HStack {
-                        Spacer()
-                        Text("注销账号")
-                            .font(.system(size: 14))
-                            .foregroundColor(OCTheme.tertiaryText)
-                        Spacer()
+                    SettingsDivider()
+                    SettingsRow(
+                        icon: "text.bubble.fill",
+                        title: "通知显示消息详情",
+                        subtitle: "关闭后通知只提示有新消息"
+                    ) {
+                        notifyPreview.toggle()
                     }
-                    .frame(height: 40)
                 }
-                .buttonStyle(.plain)
-            } footer: {
-                Text("注销后账号与数据将无法恢复，请谨慎操作。")
+                .padding(.horizontal, 14)
+
+                SettingsSectionTitle(text: "通用")
+                OCSectionCard {
+                    SettingsRow(
+                        icon: "trash.circle.fill",
+                        title: "清除缓存",
+                        subtitle: "图片缓存 \(Formatters.fileSize(cacheBytes))"
+                    ) {
+                        showClearConfirm = true
+                    }
+                }
+                .padding(.horizontal, 14)
+
+                SettingsSectionTitle(text: "关于")
+                OCSectionCard {
+                    SettingsRow(
+                        icon: "info.circle.fill",
+                        title: "关于橘子聊",
+                        subtitle: "版本 v\(AppInfo.shortVersion)、版本更新与下载"
+                    ) {
+                        showAbout = true
+                    }
+                    SettingsDivider()
+                    SettingsRow(
+                        icon: "shield.fill",
+                        title: "用户协议",
+                        subtitle: "服务条款与用户行为规范"
+                    ) {
+                        showAgreement = true
+                    }
+                    SettingsDivider()
+                    SettingsRow(
+                        icon: "globe.asia.australia.fill",
+                        title: "隐私政策",
+                        subtitle: "个人信息收集、使用与保护"
+                    ) {
+                        showPrivacy = true
+                    }
+                }
+                .padding(.horizontal, 14)
+
+                Color.clear.frame(height: 14)
+
+                OCSectionCard {
+                    Button {
+                        guard !loggingOut else { return }
+                        showLogoutConfirm = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "rectangle.portrait.and.arrow.right")
+                                .font(.system(size: 17))
+                                .foregroundColor(OCTheme.danger)
+                            Text(loggingOut ? "退出中…" : "退出登录")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(OCTheme.danger)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+
+                Text("橘子聊 v\(AppInfo.shortVersion)")
+                    .font(.system(size: 11))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 10)
+                    .padding(.bottom, 24)
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .background(OCTheme.background)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .onAppear(perform: refreshCacheSize)
-        .confirmationDialog("确定退出当前账号？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
-            Button("退出登录", role: .destructive) {
-                Task { await app.logout() }
-            }
+        .confirmationDialog("清除缓存", isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button("清除", role: .destructive) { clearCache() }
             Button("取消", role: .cancel) {}
+        } message: {
+            Text("将清除已下载的图片缓存，不会删除聊天记录。")
+        }
+        .confirmationDialog("退出登录", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+            Button("退出", role: .destructive) { logout() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("退出后需要重新登录才能继续聊天。")
         }
         .alert("注销账号", isPresented: $showDeleteConfirm) {
-            SecureField("登录密码", text: $deletePassword)
+            SecureField("请输入登录密码确认", text: $deletePassword)
             Button("取消", role: .cancel) {}
-            Button("确认注销", role: .destructive) { deleteAccount() }
+            Button(deleting ? "注销中…" : "确认注销", role: .destructive) { deleteAccount() }
         } message: {
-            Text("注销后账号、好友关系与聊天记录将被删除且不可恢复，请输入登录密码确认。")
+            Text("注销后账号、聊天记录、好友关系与虚拟资产将被永久删除且无法恢复，请确认已备份重要内容。")
+        }
+        .navigationDestination(isPresented: $showAbout) { AboutView() }
+        .overlay {
+            if showAgreement {
+                LegalTextView(document: .userAgreement) { showAgreement = false }
+            }
+            if showPrivacy {
+                LegalTextView(document: .privacyPolicy) { showPrivacy = false }
+            }
+        }
+        .onChange(of: notificationsButton) { _ in
+            guard notificationsButton else { return }
+            notificationsButton = false
+            openSystemSettings()
         }
     }
 
-    private func notificationLabel(icon: String, title: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(OCTheme.primary)
-                .frame(width: 24)
-            Text(title)
-                .font(.system(size: 15))
-                .foregroundColor(OCTheme.text)
-        }
-    }
+    @State private var showClearConfirm = false
+    @State private var showAbout = false
+    @State private var showAgreement = false
+    @State private var showPrivacy = false
+    @State private var notificationsButton = false
+
+    // MARK: - 行
 
     private func refreshCacheSize() {
         cacheBytes = Self.cacheSize()
+    }
+
+    private func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
     }
 
     private func clearCache() {
@@ -152,10 +193,20 @@ struct SettingsView: View {
             }
         }
         refreshCacheSize()
-        app.showToast("缓存已清理")
+        app.showToast("缓存已清除")
+    }
+
+    private func logout() {
+        guard !loggingOut else { return }
+        loggingOut = true
+        Task {
+            await app.logout()
+            loggingOut = false
+        }
     }
 
     private func deleteAccount() {
+        guard !deleting else { return }
         let password = deletePassword
         deleting = true
         Task {
@@ -198,5 +249,80 @@ struct SettingsView: View {
             total += Int64(size)
         }
         return total
+    }
+}
+
+// MARK: - 设置行
+
+/// 设置分组标题：12sp、左边距 4、下边距 6。
+struct SettingsSectionTitle: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundColor(OCTheme.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 18)
+            .padding(.bottom, 6)
+            .padding(.top, 14)
+    }
+}
+
+/// 设置行：30dp 橙色图标块（圆角 9）、15sp 标题、11sp 副标题、17 箭头。
+struct SettingsRow: View {
+    let icon: String
+    let title: String
+    var subtitle: String = ""
+    var titleColor: Color = OCTheme.text
+    var subtitleColor: Color = OCTheme.secondaryText
+    var action: () -> Void = {}
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(OCTheme.orangeSoft)
+                    Image(systemName: icon)
+                        .font(.system(size: 15))
+                        .foregroundColor(OCTheme.orange)
+                }
+                .frame(width: 30, height: 30)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 15))
+                        .foregroundColor(titleColor)
+                        .lineLimit(1)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11))
+                            .foregroundColor(subtitleColor)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 17)
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 13)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 设置分组内分割线：左边距 54。
+struct SettingsDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(OCTheme.separator)
+            .frame(height: 0.5)
+            .padding(.leading, 54)
     }
 }

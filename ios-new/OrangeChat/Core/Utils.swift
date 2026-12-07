@@ -70,6 +70,18 @@ enum TimeText {
         Date(timeIntervalSince1970: TimeInterval(milliseconds) / 1000.0)
     }
 
+    /// 完整时间：yyyy-MM-dd HH:mm（对齐 Android `TimeFmt.fullTime`）。
+    static func full(_ milliseconds: Int64) -> String {
+        guard milliseconds > 0 else { return "" }
+        return fullFormatter.string(from: date(milliseconds))
+    }
+
+    /// 只要日期：yyyy-MM-dd（对齐 Android `TimeFmt.date`）。
+    static func day(_ milliseconds: Int64) -> String {
+        guard milliseconds > 0 else { return "" }
+        return dateFormatter.string(from: date(milliseconds))
+    }
+
     static func nowMillis() -> Int64 {
         Int64(Date().timeIntervalSince1970 * 1000)
     }

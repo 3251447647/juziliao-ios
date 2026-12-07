@@ -38,6 +38,10 @@ final class AppState: ObservableObject {
     @Published private(set) var realtimeConnected = false
     /// 会话被删除 / 解散时递增，供列表与详情页刷新。
     @Published private(set) var conversationRevision = 0
+    /// 朋友圈互动未读数（对齐 Android `momentNotificationUnread`）。
+    @Published private(set) var momentNotificationUnread = 0
+    /// 朋友圈新动态红点（对齐 Android `momentDot`）。
+    @Published private(set) var momentNewCount = 0
 
     private let api: APIClient
     private let realtime: RealtimeClient
@@ -91,6 +95,40 @@ final class AppState: ObservableObject {
     }
 
     var contactsBadge: Int { pendingIncomingCount }
+
+    // MARK: 朋友圈角标
+
+    /// 拉取互动消息未读数；失败保留旧值。
+    func refreshMomentNotifications() async {
+        guard isLoggedIn else { return }
+        do {
+            let page: MomentNotificationPage = try await api.get(
+                Endpoints.Path.momentNotifications,
+                query: ["limit": "1"]
+            )
+            momentNotificationUnread = max(0, page.unreadCount)
+            if let first = page.notifications.first,
+               !first.read,
+               first.type == "like" || first.type == "comment" {
+                momentNewCount = max(momentNewCount, 1)
+            }
+        } catch {
+            return
+        }
+    }
+
+    /// 进入朋友圈后清红点，并同步把互动消息标记已读。
+    func clearMomentDot() {
+        guard momentNewCount > 0 || momentNotificationUnread > 0 else { return }
+        momentNewCount = 0
+        momentNotificationUnread = 0
+        Task {
+            let _: MomentReadResponse? = try? await api.post(
+                Endpoints.Path.momentNotifications + "/read",
+                body: [String: Any]()
+            )
+        }
+    }
 
     func vipName(for level: Int) -> String {
         publicConfig?.vipName(for: level) ?? "会员"

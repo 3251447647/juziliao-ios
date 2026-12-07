@@ -12,9 +12,10 @@ struct BlacklistView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
+            LazyVStack(spacing: 1) {
                 if loading && users.isEmpty {
-                    OCLoadingView().padding(.top, 70)
+                    OCLoadingView()
+                        .padding(.top, 70)
                 } else if let errorText, users.isEmpty {
                     OCErrorView(message: errorText) {
                         Task { await load(showLoading: true) }
@@ -28,24 +29,13 @@ struct BlacklistView: View {
                     )
                     .padding(.top, 50)
                 } else {
-                    OCSectionCard {
-                        VStack(spacing: 0) {
-                            ForEach(users) { user in
-                                row(user)
-                                if user.id != users.last?.id { OCDivider() }
-                            }
-                        }
+                    ForEach(users) { user in
+                        row(user)
                     }
-                    Text("被拉黑的用户无法给你发消息，也看不到你的朋友圈更新。")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(OCTheme.secondaryText)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 6)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 20)
             }
-            .padding(16)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
         }
         .background(OCTheme.background)
         .navigationTitle("黑名单管理")
@@ -66,48 +56,55 @@ struct BlacklistView: View {
             }
             Button("取消", role: .cancel) { unblockTarget = nil }
         } message: {
-            Text("解除后，\(unblockTarget?.displayName ?? "对方") 可以重新给你发消息。")
+            Text("解除后，对方可以重新给你发消息或添加你为好友。")
         }
     }
 
+    /// 黑名单行：白底、44dp 头像（圆角 13）、15 Medium 昵称、11.5 橘子号、红色「解除」。
     private func row(_ user: User) -> some View {
-        HStack(spacing: 12) {
-            OCAvatar(
-                url: user.avatar,
-                size: 44,
-                corner: 11,
-                name: user.displayName,
-                vipLevel: user.effectiveVipLevel,
-                pretty: user.isPretty
-            )
-            VStack(alignment: .leading, spacing: 3) {
-                Text(user.displayName)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                Text(user.orangeNumber.isEmpty ? "橘子号未设置" : "橘子号 \(user.orangeNumber)")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .lineLimit(1)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                OCAvatar(
+                    url: user.avatar,
+                    size: 44,
+                    corner: 13,
+                    name: user.displayName,
+                    vipLevel: user.effectiveVipLevel,
+                    pretty: user.isPretty
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(user.displayName)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(OCTheme.text)
+                        .lineLimit(1)
+                    Text("橘子号 \(user.orangeNumber)")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Button {
+                    unblockTarget = user
+                } label: {
+                    Text(unblockingId == user.id ? "解除中…" : "解除")
+                        .font(.system(size: 13))
+                        .foregroundColor(OCTheme.danger)
+                        .padding(.horizontal, 8)
+                        .frame(height: 30)
+                }
+                .buttonStyle(.plain)
+                .disabled(unblockingId != nil)
             }
-            Spacer(minLength: 8)
-            Button {
-                unblockTarget = user
-            } label: {
-                Text(unblockingId == user.id ? "解除中…" : "解除")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(OCTheme.primary)
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .background(OCTheme.primary.opacity(0.1))
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(unblockingId != nil)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(OCTheme.card)
+
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
+                .padding(.leading, 72)
+                .background(OCTheme.card)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 64)
-        .contentShape(Rectangle())
     }
 
     private func load(showLoading: Bool) async {

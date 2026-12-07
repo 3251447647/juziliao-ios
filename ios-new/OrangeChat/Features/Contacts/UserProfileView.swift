@@ -19,125 +19,223 @@ struct UserProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                profileCard
-
-                if let user {
+            VStack(spacing: 12) {
+                if loading && user == nil {
+                    OCLoadingView(text: "正在加载资料…")
+                        .padding(.top, 70)
+                } else if let errorText, user == nil {
+                    OCErrorView(message: errorText, retry: { Task { await load() } })
+                        .padding(.top, 50)
+                } else if let user {
+                    profileHero(user)
+                        .padding(.horizontal, 16)
+                    contactCard(user)
+                        .padding(.horizontal, 16)
                     actionCard(user)
-                    actionsBar
+                        .padding(.horizontal, 16)
                 }
-
-                if errorText != nil && user == nil {
-                    OCErrorView(message: errorText ?? "加载失败", retry: { Task { await load() } })
-                }
+                Color.clear.frame(height: 22)
             }
-            .padding(16)
+            .padding(.top, 12)
         }
         .background(OCTheme.background)
-        .navigationTitle("个人资料")
+        .navigationTitle("详细资料")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .sheet(isPresented: $showApplySheet) {
             applySheet
         }
-        .confirmationDialog("将对方加入黑名单后，对方无法再给你发消息。", isPresented: $showBlockConfirm, titleVisibility: .visible) {
+        .confirmationDialog("加入黑名单", isPresented: $showBlockConfirm, titleVisibility: .visible) {
             Button("拉黑", role: .destructive) { setBlocked(true) }
             Button("取消", role: .cancel) {}
+        } message: {
+            Text("拉黑后将解除好友关系，对方无法再给你发消息。")
         }
-        .confirmationDialog("解除黑名单后，对方可以再次联系你。", isPresented: $showUnblockConfirm, titleVisibility: .visible) {
-            Button("解除拉黑") { setBlocked(false) }
+        .confirmationDialog("解除黑名单", isPresented: $showUnblockConfirm, titleVisibility: .visible) {
+            Button("解除") { setBlocked(false) }
             Button("取消", role: .cancel) {}
+        } message: {
+            Text("解除后你们仍不是好友，需要重新添加好友才能聊天。")
         }
         .toolbar(.hidden, for: .tabBar)
     }
 
-    @ViewBuilder
-    private var profileCard: some View {
-        VStack(spacing: 12) {
+    // MARK: - 头卡
+
+    /// 资料卡：88 头像（圆角 22）+ 21 Bold 昵称 + 会员/靓号徽章 + 在线 + 一行摘要。
+    private func profileHero(_ user: User) -> some View {
+        HStack(spacing: 14) {
             OCAvatar(
-                url: user?.avatar,
-                size: 88,
-                corner: 26,
-                name: user?.displayName ?? "",
-                vipLevel: user?.effectiveVipLevel ?? 0,
-                pretty: user?.isPretty ?? false
+                url: user.avatar,
+                size: 78,
+                corner: 39,
+                name: user.displayName,
+                vipLevel: user.effectiveVipLevel,
+                pretty: user.isPretty
             )
-            HStack(spacing: 6) {
-                Text(user?.displayName ?? "橘子用户")
-                    .font(.system(size: 19, weight: .semibold))
-                    .ocNameStyle(vipLevel: user?.effectiveVipLevel ?? 0, pretty: user?.isPretty ?? false)
-                if let level = user?.effectiveVipLevel, level > 0 {
-                    OCTag(text: app.vipName(for: level))
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 5) {
+                    Text(user.displayName)
+                        .font(.system(size: 21, weight: .bold))
+                        .ocNameStyle(vipLevel: user.effectiveVipLevel, pretty: user.isPretty)
+                        .lineLimit(1)
+                    if user.effectiveVipLevel > 0 {
+                        OCTag(text: "VIP\(user.effectiveVipLevel)")
+                    }
+                }
+                HStack(spacing: 6) {
+                    if user.online == true {
+                        onlineTag
+                    }
+                    Text(summary(user))
+                        .font(.system(size: 11.5))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(1)
+                }
+                .padding(.top, 6)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 16)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(OCTheme.profileHeroBorder, lineWidth: 0.8)
+        )
+    }
+
+    private var onlineTag: some View {
+        HStack(spacing: 3) {
+            Circle()
+                .fill(OCTheme.online)
+                .frame(width: 5, height: 5)
+            Text("在线")
+                .font(.system(size: 10))
+                .foregroundColor(OCTheme.onlineText)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(OCTheme.online.opacity(0.12))
+        .clipShape(Capsule())
+    }
+
+    private func summary(_ user: User) -> String {
+        var bits: [String] = []
+        let gender = user.genderText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !gender.isEmpty { bits.append(gender) }
+        let region = (user.region ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !region.isEmpty { bits.append(region) }
+        let signature = (user.signature ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !signature.isEmpty { bits.append(signature) }
+        return bits.isEmpty ? "这个人很懒，什么都没写" : bits.joined(separator: " · ")
+    }
+
+    // MARK: - 资料明细
+
+    private func contactCard(_ user: User) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("详细资料")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(OCTheme.text)
+                HStack(spacing: 8) {
+                    Text("橘子号")
+                        .font(.system(size: 12))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .frame(width: 48, alignment: .leading)
+                    Text(user.orangeNumber.isEmpty ? "—" : user.orangeNumber)
+                        .font(.system(size: 13))
+                        .foregroundColor(OCTheme.text)
+                    if user.isPretty {
+                        OCTag(text: "靓号", colors: OCTheme.avatarGradientColors + [OCTheme.prettySolid])
+                    }
+                    Spacer(minLength: 0)
+                }
+                infoLine("性别", user.genderText)
+                infoLine("地区", regionText(user))
+                if !signatureText(user).isEmpty {
+                    Text("个性签名")
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.top, 2)
+                    Text(signatureText(user))
+                        .font(.system(size: 14))
+                        .foregroundColor(OCTheme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 5)
                 }
             }
-            if let orange = user?.orangeNumber, !orange.isEmpty {
-                Text("橘子号 \(orange)")
-                    .font(.system(size: 12))
-                    .foregroundColor(OCTheme.secondaryText)
-            }
-            if let signature = user?.signature, !signature.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(signature)
-                    .font(.system(size: 13))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
-            }
-            if loading && user == nil {
-                OCLoadingView()
-            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 15)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 22)
-        .padding(.horizontal, 16)
-        .ocCardStyle()
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
+
+    private func infoLine(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundColor(OCTheme.secondaryText)
+                .frame(width: 48, alignment: .leading)
+            Text(value.isEmpty ? "—" : value)
+                .font(.system(size: 13))
+                .foregroundColor(OCTheme.text)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 9)
+    }
+
+    private func signatureText(_ user: User) -> String {
+        (user.signature ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - 操作
 
     private func actionCard(_ user: User) -> some View {
-        OCSectionCard {
-            VStack(spacing: 0) {
-                OCSettingRow(icon: "info.circle", title: "性别", showsChevron: false) {
-                    Text(user.genderText)
-                        .font(.system(size: 13))
-                        .foregroundColor(OCTheme.secondaryText)
-                }
-                OCDivider()
-                OCSettingRow(icon: "mappin.and.ellipse", title: "地区", showsChevron: false) {
-                    Text(regionText(user))
-                        .font(.system(size: 13))
-                        .foregroundColor(OCTheme.secondaryText)
-                }
-            }
-            .padding(.vertical, 4)
-        }
-    }
-
-    private var actionsBar: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 9) {
             if isFriend {
                 NavigationLink {
                     ConversationEntryView(conversation: placeholderConversation)
                 } label: {
                     Text("发消息")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(OCTheme.card)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 48)
+                        .frame(height: 50)
                         .background(OCTheme.gradient)
-                        .clipShape(Capsule())
+                        .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
                 }
                 .buttonStyle(.plain)
             } else if requestPending {
-                OCPrimaryButton(title: "已申请，等待验证", enabled: false) {}
-            } else if user?.id ?? 0 > 0 {
-                OCPrimaryButton(title: "添加好友", loading: submitting, enabled: !submitting) {
+                Text("等待验证")
+                    .font(.system(size: 15))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 50)
+                    .background(OCTheme.background)
+                    .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
+            } else {
+                Button {
                     applyMessage = ""
                     showApplySheet = true
+                } label: {
+                    Text("添加到通讯录")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(OCTheme.card)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                        .background(OCTheme.gradient)
+                        .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
                 }
-            } else {
-                OCPrimaryButton(title: "添加好友", enabled: false) {}
+                .buttonStyle(.plain)
+                .disabled(user.id <= 0 || submitting)
             }
 
-            HStack(spacing: 10) {
+            if isFriend {
                 Button {
                     if blocked {
                         showUnblockConfirm = true
@@ -145,19 +243,24 @@ struct UserProfileView: View {
                         showBlockConfirm = true
                     }
                 } label: {
-                    Text(blocked ? "解除拉黑" : "拉黑")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(OCTheme.danger)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(OCTheme.danger.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    HStack(spacing: 6) {
+                        Image(systemName: "hand.raised.fill")
+                            .font(.system(size: 14))
+                        Text(blocked ? "解除拉黑" : "加入黑名单")
+                            .font(.system(size: 14))
+                    }
+                    .foregroundColor(OCTheme.danger)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .background(OCTheme.dangerSoftFill)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(user == nil)
             }
         }
-        .padding(.top, 4)
+        .padding(14)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var applySheet: some View {

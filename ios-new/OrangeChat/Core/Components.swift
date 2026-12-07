@@ -51,18 +51,22 @@ struct OCAvatar: View {
 
     var body: some View {
         ZStack {
-            OCTheme.gradient
+            if isGroup {
+                OCTheme.groupAvatarGradient
+            } else {
+                OCTheme.avatarGradient
+            }
             if let shown = image ?? cachedImage {
                 Image(uiImage: shown)
                     .resizable()
                     .scaledToFill()
             } else if isGroup {
                 Image(systemName: "person.3.fill")
-                    .font(.system(size: size * 0.34, weight: .semibold))
-                    .foregroundColor(.white)
+                    .font(.system(size: size * 0.46, weight: .regular))
+                    .foregroundColor(.white.opacity(0.92))
             } else {
                 Text(NameInitial.avatarText(name))
-                    .font(.system(size: size * 0.4, weight: .semibold))
+                    .font(.system(size: size * 0.38, weight: .semibold))
                     .foregroundColor(.white)
             }
         }
@@ -133,10 +137,10 @@ struct OCBadge: View {
                     .frame(width: 8, height: 8)
             } else if count > 0 {
                 Text(count > 99 ? "99+" : "\(count)")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, count > 9 ? 5 : 0)
-                    .frame(minWidth: 18, minHeight: 18)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(OCTheme.card)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
                     .background(OCTheme.danger)
                     .clipShape(Capsule())
             }
@@ -276,7 +280,7 @@ struct OCPrimaryButton: View {
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                 } else {
                     Text(title)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.white)
                 }
             }
@@ -290,22 +294,26 @@ struct OCPrimaryButton: View {
     }
 }
 
+/// 次要按钮：白底、橙字（危险操作红字），高度 44、圆角 22（对齐 Android SecondaryButton）。
 struct OCSecondaryButton: View {
     let title: String
-    var color: Color = OCTheme.primary
+    var color: Color = OCTheme.orange
+    var enabled: Bool = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(color)
+                .font(.system(size: 15))
+                .foregroundColor(enabled ? color : OCTheme.secondaryText)
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .background(color.opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(OCTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .padding(.horizontal, 18)
         }
         .buttonStyle(OCPressButtonStyle())
+        .disabled(!enabled)
     }
 }
 
@@ -326,8 +334,8 @@ struct OCInputField: View {
     var contentType: UITextContentType? = nil
     var submitLabel: SubmitLabel = .next
     var onSubmit: (() -> Void)? = nil
-    /// 输入框底色，默认用浅灰填充以与白卡片区分。
-    var fieldFill: Color = OCTheme.fieldBackground
+    /// 输入框底色：Android AppTextField 默认 CardWhite（白底 + 1px Divider 描边 + 圆角 14）。
+    var fieldFill: Color = OCTheme.card
 
     @State private var revealed = false
 

@@ -437,10 +437,24 @@ enum GroupService {
         try await APIClient.shared.get(GroupAPI.preview(groupId))
     }
 
-    static func create(name: String, avatar: String, memberIds: [Int]) async throws -> GroupCreateResponse {
+    static func create(
+        name: String,
+        avatar: String,
+        memberIds: [Int],
+        description: String = "",
+        groupType: String = ""
+    ) async throws -> GroupCreateResponse {
         var body: APIClient.JSONBody = ["name": name, "memberIds": memberIds]
         if !avatar.isEmpty { body["avatar"] = avatar }
+        let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { body["description"] = text }
+        if !groupType.isEmpty { body["groupType"] = groupType }
         return try await APIClient.shared.post(GroupAPI.groups, body: body)
+    }
+
+    static func myGroups() async throws -> [GroupSummary] {
+        let response: GroupListResponse = try await APIClient.shared.get(Endpoints.Path.groupsMine)
+        return response.groups
     }
 
     static func update(_ groupId: Int, body: APIClient.JSONBody) async throws -> Group {

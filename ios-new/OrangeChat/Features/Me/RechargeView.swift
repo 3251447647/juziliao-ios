@@ -3,7 +3,9 @@ import UIKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
 
-/// 充值橘子币：充值渠道、金额、下单、二维码 / USDT 信息、订单状态轮询。
+/// 充值橘子币：余额头图、金额、支付方式、下单、二维码 / USDT 信息、订单状态轮询。
+/// 对齐 Android `RechargeScreen`：余额卡圆角 18、金额卡 / 支付方式卡圆角 20 带橙色标题条、
+/// 快捷金额胶囊 32 高、渠道块 84 高。
 struct RechargeView: View {
     @EnvironmentObject private var app: AppState
 
@@ -20,11 +22,10 @@ struct RechargeView: View {
     @State private var ordersLoading = false
     @State private var created: RechargeCreateResult?
     @State private var currentOrder: RechargeOrder?
-    @State private var paidOrderId: Int?
     @State private var pollTask: Task<Void, Never>?
 
     private let quickAmounts = [1, 5, 10, 20, 50, 100]
-    private let maxFen = 100_000_000
+    private let maxYuan = 1_000_000
 
     private var coins: Int { app.me?.coinBalance ?? 0 }
 
@@ -41,26 +42,28 @@ struct RechargeView: View {
         return result
     }
 
-    private var minFen: Int { options?.minFen ?? 0 }
-    private var maxAllowedFen: Int { options?.maxFen ?? 0 }
-
     private var fen: Int {
         let value = Double(amountText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         guard value.isFinite, value > 0 else { return 0 }
-        let result = Int((value * 100).rounded())
-        return min(max(0, result), maxFen)
+        return Int((value * 100).rounded())
     }
 
     private var estimatedCoins: Int {
-        guard fen > 0 else { return 0 }
-        let rate = options?.coinRate ?? 0
-        return max(1, Int((Double(fen) / 100 * rate).rounded()))
+        guard fen > 0, let rate = options?.coinRate, rate > 0 else { return 0 }
+        return max(0, Int((Double(fen) * rate / 100).rounded(.down)))
     }
 
     private var amountError: String? {
         guard fen > 0 else { return nil }
-        if minFen > 0, fen < minFen { return "单笔最低充值 \(yuanText(minFen)) 元" }
-        if maxAllowedFen > 0, fen > maxAllowedFen { return "单笔最高充值 \(yuanText(maxAllowedFen)) 元" }
+        if let minFen = options?.minFen, minFen > 0, fen < minFen {
+            return "单笔最低充值 \(yuanText(minFen)) 元"
+        }
+        if let maxFen = options?.maxFen, maxFen > 0, fen > maxFen {
+            return "单笔最高充值 \(yuanText(maxFen)) 元"
+        }
+        if Double(amountText) ?? 0 > Double(maxYuan) {
+            return "单笔最高充值 \(maxYuan) 元"
+        }
         return nil
     }
 
@@ -91,10 +94,12 @@ struct RechargeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                balanceCard
+            LazyVStack(spacing: 0) {
+                balanceHeader
+
                 if loading && options == nil {
-                    OCLoadingView().padding(.top, 30)
+                    OCLoadingView()
+                        .padding(.top, 30)
                 } else if let errorText, options == nil {
                     OCErrorView(message: errorText) {
                         Task { await load() }
@@ -111,10 +116,13 @@ struct RechargeView: View {
                     amountCard
                     channelCard
                     submitArea
-                    if let order = activeOrder { paymentCard(order) }
-                    ordersCard
+                    if let order = activeOrder {
+                        paymentCard(order)
+                    }
+                    ordersTitle
+                    ordersSection
+                    Color.clear.frame(height: 16)
                 }
-                Spacer(minLength: 24)
             }
             .padding(.bottom, 20)
         }
@@ -135,281 +143,284 @@ struct RechargeView: View {
         }
     }
 
-    // MARK: - 余额
+    // MARK: - 余额头图
 
-    private var balanceCard: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle().fill(Color.white.opacity(0.2)).frame(width: 44, height: 44)
-                Image(systemName: "dollarsign.circle.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundColor(.white)
-            }
-            VStack(alignment: .leading, spacing: 3) {
+    private var balanceHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "yensign.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(OCTheme.card)
                 Text("橘子币余额")
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.9))
-                Text(Formatters.coins(coins))
-                    .font(.system(size: 27, weight: .bold))
-                    .foregroundColor(.white)
+                    .font(.system(size: 13))
+                    .foregroundColor(OCTheme.card.opacity(0.9))
+                Spacer(minLength: 6)
+                if let rate = options?.coinRate, rate > 0 {
+                    Text("1 元 = \(rateText(rate)) 橘子币")
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.card.opacity(0.85))
+                }
             }
-            Spacer(minLength: 6)
-            Text(channel == "usdt" ? "USDT 充值" : "在线充值")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(Color.white.opacity(0.2))
-                .clipShape(Capsule())
+            Text(Formatters.coins(coins))
+                .font(.system(size: 34, weight: .bold))
+                .foregroundColor(OCTheme.card)
+                .lineLimit(1)
+                .padding(.top, 8)
+            Text("充值实时到账，可用于会员、靓号等消费")
+                .font(.system(size: 11))
+                .foregroundColor(OCTheme.card.opacity(0.85))
+                .padding(.top, 6)
         }
-        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
         .background(OCTheme.gradient)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .padding(.horizontal, 14)
-        .padding(.top, 14)
+        .padding(14)
     }
 
     // MARK: - 金额
 
     private var amountCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("充值金额")
-                    .font(.system(size: 15, weight: .semibold))
+        RechargeSectionCard(title: "充值金额") {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("金额（元）")
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundColor(OCTheme.text)
-                Spacer()
-                if minFen > 0 {
-                    Text("\(yuanText(minFen)) 元起")
-                        .font(.system(size: 11))
+                HStack(spacing: 8) {
+                    TextField("请输入充值金额", text: $amountText)
+                        .font(.system(size: 15))
+                        .foregroundColor(OCTheme.text)
+                        .keyboardType(.decimalPad)
+                        .onChange(of: amountText) { value in
+                            let clean = sanitizeAmount(value)
+                            if clean != value { amountText = clean }
+                            submitError = nil
+                        }
+                    Text("元")
+                        .font(.system(size: 13))
                         .foregroundColor(OCTheme.secondaryText)
                 }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Text("¥")
-                    .font(.system(size: 23, weight: .semibold))
-                    .foregroundColor(OCTheme.text)
-                TextField("0.00", text: $amountText)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundColor(OCTheme.text)
-                    .keyboardType(.decimalPad)
-                    .onChange(of: amountText) { value in
-                        let clean = sanitizeAmount(value)
-                        if clean != value { amountText = clean }
-                        submitError = nil
+                .padding(.horizontal, 16)
+                .frame(height: 48)
+                .background(OCTheme.fieldBackground)
+                .clipShape(RoundedRectangle(cornerRadius: OCTheme.fieldRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: OCTheme.fieldRadius, style: .continuous)
+                        .stroke(amountError == nil ? OCTheme.separator : OCTheme.danger, lineWidth: 1)
+                )
+                .padding(.top, 8)
+
+                FlowLayout(spacing: 8) {
+                    ForEach(quickAmounts, id: \.self) { value in
+                        quickChip(value)
                     }
-                if !amountText.isEmpty {
-                    Button {
-                        amountText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 17))
-                            .foregroundColor(OCTheme.tertiaryText)
-                    }
-                    .buttonStyle(.plain)
+                }
+                .padding(.top, 12)
+
+                if estimatedCoins > 0 {
+                    Text("预计到账 \(estimatedCoins) 橘子币")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(OCTheme.orange)
+                        .padding(.top, 12)
+                }
+
+                if let amountError {
+                    Text(amountError)
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.danger)
+                        .padding(.top, 6)
+                } else if let hint = rangeHint {
+                    Text(hint)
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.top, 6)
                 }
             }
-            .padding(.horizontal, 14)
-            .frame(height: 56)
-            .background(OCTheme.fieldBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                ForEach(quickAmounts, id: \.self) { value in
-                    quickAmountButton(value)
-                }
-            }
-
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.gold)
-                Text("预计到账 \(Formatters.coins(estimatedCoins)) 橘子币")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(OCTheme.goldText)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(OCTheme.cream)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            if let amountError {
-                Text(amountError)
-                    .font(.system(size: 12))
-                    .foregroundColor(OCTheme.danger)
-            }
+            .padding(.leading, 15)
+            .padding(.trailing, 15)
+            .padding(.bottom, 16)
         }
-        .padding(16)
-        .ocCardStyle()
-        .padding(.horizontal, 14)
     }
 
-    private func quickAmountButton(_ value: Int) -> some View {
-        let selected = fen == value * 100
+    private var rangeHint: String? {
+        let minFen = options?.minFen ?? 0
+        let maxFen = options?.maxFen ?? 0
+        if minFen > 0 && maxFen > 0 { return "单笔 \(yuanText(minFen)) - \(yuanText(maxFen)) 元" }
+        if minFen > 0 { return "单笔最低 \(yuanText(minFen)) 元" }
+        if maxFen > 0 { return "单笔最高 \(yuanText(maxFen)) 元" }
+        return nil
+    }
+
+    private func quickChip(_ value: Int) -> some View {
+        let selected = amountText.trimmingCharacters(in: .whitespacesAndNewlines) == "\(value)"
         return Button {
             amountText = "\(value)"
             submitError = nil
         } label: {
             Text("\(value) 元")
-                .font(.system(size: 13, weight: selected ? .semibold : .medium))
-                .foregroundColor(selected ? OCTheme.primary : OCTheme.text)
-                .frame(maxWidth: .infinity)
-                .frame(height: 36)
-                .background(selected ? OCTheme.primary.opacity(0.12) : OCTheme.fieldBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .font(.system(size: 12, weight: selected ? .medium : .regular))
+                .foregroundColor(selected ? OCTheme.orange : OCTheme.text)
+                .padding(.horizontal, 16)
+                .frame(height: 32)
+                .background(selected ? OCTheme.orangeSoft : OCTheme.background)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(selected ? OCTheme.primary : Color.clear, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(selected ? OCTheme.orange.opacity(0.45) : OCTheme.separator, lineWidth: 1)
                 )
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - 渠道
+    // MARK: - 支付方式
 
     private var channelCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("支付方式")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(OCTheme.text)
-            if channelCodes.isEmpty {
-                Text("暂无可用的充值渠道，请稍后再试")
-                    .font(.system(size: 12))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-            } else {
-                ForEach(channelCodes, id: \.self) { code in
-                    channelRow(code)
+        RechargeSectionCard(title: "支付方式") {
+            VStack(alignment: .leading, spacing: 0) {
+                if channelCodes.isEmpty {
+                    Text("暂无可用支付方式")
+                        .font(.system(size: 12))
+                        .foregroundColor(OCTheme.secondaryText)
+                } else {
+                    HStack(spacing: 10) {
+                        ForEach(channelCodes, id: \.self) { code in
+                            channelOption(code)
+                        }
+                    }
                 }
             }
+            .padding(.leading, 15)
+            .padding(.trailing, 15)
+            .padding(.bottom, 16)
         }
-        .padding(16)
-        .ocCardStyle()
-        .padding(.horizontal, 14)
     }
 
-    private func channelRow(_ code: String) -> some View {
+    private func channelOption(_ code: String) -> some View {
         let selected = channel == code
         return Button {
             channel = code
             submitError = nil
         } label: {
-            HStack(spacing: 12) {
-                OCIconTile(icon: channelIcon(code), tint: channelColor(code), size: 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(channelTitle(code))
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(OCTheme.text)
-                    Text(channelSubtitle(code))
-                        .font(.system(size: 11))
-                        .foregroundColor(OCTheme.secondaryText)
-                }
-                Spacer(minLength: 6)
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            VStack(spacing: 6) {
+                Image(systemName: channelIcon(code))
                     .font(.system(size: 20))
-                    .foregroundColor(selected ? OCTheme.primary : OCTheme.separator)
+                    .foregroundColor(selected ? OCTheme.orange : OCTheme.secondaryText)
+                Text(channelTitle(code))
+                    .font(.system(size: 13, weight: selected ? .medium : .regular))
+                    .foregroundColor(selected ? OCTheme.orange : OCTheme.text)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 56)
-            .background(selected ? OCTheme.primary.opacity(0.06) : OCTheme.fieldBackground)
+            .frame(maxWidth: .infinity)
+            .frame(height: 84)
+            .background(selected ? OCTheme.orangeSoft : OCTheme.background)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(selected ? OCTheme.primary.opacity(0.5) : Color.clear, lineWidth: 1)
+                    .stroke(selected ? OCTheme.orange.opacity(0.45) : OCTheme.separator, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
     }
 
+    // MARK: - 提交
+
     private var submitArea: some View {
-        VStack(spacing: 8) {
-            OCPrimaryButton(
-                title: channel == "usdt" ? "生成 USDT 收款信息" : "立即充值",
-                loading: submitting,
-                enabled: canSubmit,
-                action: submit
-            )
+        VStack(spacing: 10) {
+            Button(action: submit) {
+                Text(submitting ? "下单中…" : "确认充值")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(OCTheme.card)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+                    .background(OCTheme.gradient)
+                    .clipShape(Capsule())
+                    .opacity(canSubmit ? 1 : 0.5)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSubmit)
+
             if let submitError {
                 Text(submitError)
                     .font(.system(size: 12))
                     .foregroundColor(OCTheme.danger)
                     .multilineTextAlignment(.center)
             }
-            Text("支付完成后自动到账，请勿重复支付")
+            Text("支付完成后自动到账，若长时间未到账可返回本页刷新")
                 .font(.system(size: 11))
                 .foregroundColor(OCTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
     }
 
-    // MARK: - 支付卡片
+    // MARK: - 支付信息
 
     private func paymentCard(_ order: RechargeOrder) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Text(order.channel == "usdt" ? "USDT 转账" : "扫码支付")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(OCTheme.text)
-                Spacer()
-                Text(order.statusTitle)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(orderStatusColor(order))
-                    .padding(.horizontal, 9)
-                    .frame(height: 22)
-                    .background(orderStatusColor(order).opacity(0.12))
-                    .clipShape(Capsule())
-            }
+        RechargeSectionCard(title: order.channel == "usdt" ? "USDT 转账" : "扫码支付") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(channelTitle(order.channel))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(OCTheme.text)
+                    Text(order.statusTitle)
+                        .font(.system(size: 11))
+                        .foregroundColor(orderStatusColor(order))
+                    Spacer(minLength: 6)
+                    Text("¥\(yuanText(order.amountFen))")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(OCTheme.text)
+                }
 
-            if order.isPaid {
-                HStack(spacing: 12) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 32))
-                        .foregroundColor(OCTheme.online)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("充值成功")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(OCTheme.text)
-                        Text("\(Formatters.coins(order.coins)) 橘子币已到账")
-                            .font(.system(size: 12))
+                if order.isPaid {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 28))
+                            .foregroundColor(OCTheme.online)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("充值成功")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(OCTheme.text)
+                            Text("\(Formatters.coins(order.coins)) 橘子币已到账")
+                                .font(.system(size: 12))
+                                .foregroundColor(OCTheme.secondaryText)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                } else if order.isClosed {
+                    Text("订单\(order.statusTitle)，请重新发起充值")
+                        .font(.system(size: 13))
+                        .foregroundColor(OCTheme.danger)
+                } else if order.channel == "usdt" {
+                    usdtBlock
+                } else {
+                    epayBlock(order)
+                }
+
+                if order.isPending {
+                    HStack(spacing: 6) {
+                        ProgressView().scaleEffect(0.7)
+                        Text("每 3 秒自动查询到账状态")
+                            .font(.system(size: 11))
                             .foregroundColor(OCTheme.secondaryText)
                     }
-                    Spacer(minLength: 0)
+                    Button("刷新订单状态") {
+                        Task { await pollOnce(order.id) }
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(OCTheme.orange)
+                    .frame(maxWidth: .infinity)
                 }
-            } else if order.isClosed {
-                Text("订单\(order.statusTitle)，请重新发起充值")
-                    .font(.system(size: 13))
-                    .foregroundColor(OCTheme.danger)
-            } else if order.channel == "usdt" {
-                usdtBlock
-            } else {
-                epayBlock(order)
             }
-
-            if order.isPending {
-                HStack(spacing: 6) {
-                    ProgressView().scaleEffect(0.7)
-                    Text("每 3 秒自动查询到账状态")
-                        .font(.system(size: 11))
-                        .foregroundColor(OCTheme.secondaryText)
-                }
-                .frame(maxWidth: .infinity)
-                Button("刷新订单状态") {
-                    Task { await pollOnce(order.id) }
-                }
-                .font(.system(size: 13, weight: .medium))
-                .foregroundColor(OCTheme.primary)
-                .frame(maxWidth: .infinity)
-            }
+            .padding(.horizontal, 15)
+            .padding(.bottom, 16)
         }
-        .padding(16)
-        .ocCardStyle()
-        .padding(.horizontal, 14)
     }
 
     private func epayBlock(_ order: RechargeOrder) -> some View {
         let qr = (created?.qrCode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallbackQR = (order.qrCode).trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallbackQR = order.qrCode.trimmingCharacters(in: .whitespacesAndNewlines)
         let payURL = (created?.payUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let fallbackPayURL = order.payUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         let content = qr.isEmpty ? fallbackQR : qr
@@ -435,12 +446,13 @@ struct RechargeView: View {
                 Button("打开支付页面") {
                     openPayURL(link)
                 }
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(OCTheme.primary)
+                .font(.system(size: 13))
+                .foregroundColor(OCTheme.orange)
                 .frame(maxWidth: .infinity)
                 .frame(height: 42)
-                .background(OCTheme.primary.opacity(0.1))
+                .background(OCTheme.orangeSoft)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .buttonStyle(.plain)
             }
         }
     }
@@ -463,17 +475,18 @@ struct RechargeView: View {
                     .textSelection(.enabled)
                 Spacer(minLength: 4)
                 Button("复制") {
-                    copy(activeUSDTAddress)
+                    UIPasteboard.general.string = activeUSDTAddress
+                    app.showToast("已复制")
                 }
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(OCTheme.primary)
+                .foregroundColor(OCTheme.orange)
                 .padding(.horizontal, 11)
                 .frame(height: 28)
-                .background(OCTheme.primary.opacity(0.1))
+                .background(OCTheme.orangeSoft)
                 .clipShape(Capsule())
                 .buttonStyle(.plain)
             }
-            infoRow("转账金额", activeUSDTAmount.isEmpty ? "—" : "\(activeUSDTAmount) USDT", color: OCTheme.primary)
+            infoRow("转账金额", activeUSDTAmount.isEmpty ? "—" : "\(activeUSDTAmount) USDT", color: OCTheme.orange)
             infoRow("到账橘子币", "\(Formatters.coins(activeOrder?.coins ?? 0)) 橘子币")
             Text("请使用 TRC20 网络转账，金额须与上方完全一致，否则无法自动到账。")
                 .font(.system(size: 11))
@@ -497,78 +510,83 @@ struct RechargeView: View {
 
     // MARK: - 订单
 
-    private var ordersCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("充值记录")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(OCTheme.text)
-                Spacer()
-                if ordersLoading {
-                    ProgressView().scaleEffect(0.7)
-                } else if !orders.isEmpty {
-                    Text("最近 \(orders.count) 笔")
+    private var ordersTitle: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "doc.text.fill")
+                .font(.system(size: 15))
+                .foregroundColor(OCTheme.orange)
+            Text("充值订单")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(OCTheme.text)
+            Spacer(minLength: 0)
+            if !orders.isEmpty {
+                Text("最近 \(orders.count) 笔")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(OCTheme.tertiaryText)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+    }
+
+    @ViewBuilder
+    private var ordersSection: some View {
+        if ordersLoading && orders.isEmpty {
+            OCLoadingView()
+        } else if orders.isEmpty {
+            OCEmptyState(icon: "doc.text", title: "暂无充值记录")
+                .frame(height: 180)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(orders) { order in
+                    orderRow(order)
+                    if order.id != orders.last?.id {
+                        Rectangle()
+                            .fill(OCTheme.separator)
+                            .frame(height: 0.5)
+                            .padding(.leading, 16)
+                    }
+                }
+            }
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 14)
+        }
+    }
+
+    private func orderRow(_ order: RechargeOrder) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text("\(channelTitle(order.channel))充值")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(OCTheme.text)
+                    Text(order.statusTitle)
+                        .font(.system(size: 11))
+                        .foregroundColor(orderStatusColor(order))
+                }
+                Text("¥\(yuanText(order.amountFen)) · \(order.coins) 橘子币")
+                    .font(.system(size: 11))
+                    .foregroundColor(OCTheme.secondaryText)
+                if order.createdAt > 0 {
+                    Text(TimeText.full(order.createdAt))
                         .font(.system(size: 11))
                         .foregroundColor(OCTheme.secondaryText)
                 }
             }
-            .padding(.horizontal, 16)
-            .frame(height: 46)
-
-            if ordersLoading && orders.isEmpty {
-                OCLoadingView()
-            } else if orders.isEmpty {
-                OCEmptyState(icon: "doc.text", title: "暂无充值记录")
-                    .padding(.vertical, 4)
-            } else {
-                ForEach(orders) { order in
-                    orderRow(order)
-                    if order.id != orders.last?.id { OCDivider(inset: 56) }
-                }
-            }
-        }
-        .ocCardStyle()
-        .padding(.horizontal, 14)
-    }
-
-    private func orderRow(_ order: RechargeOrder) -> some View {
-        HStack(spacing: 12) {
-            OCIconTile(
-                icon: channelIcon(order.channel),
-                tint: channelColor(order.channel),
-                size: 36
-            )
-            VStack(alignment: .leading, spacing: 3) {
-                Text("\(channelTitle(order.channel)) · \(Formatters.coins(order.coins)) 橘子币")
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                Text(TimeText.feed(order.createdAt))
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.secondaryText)
-            }
-            Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 4) {
-                Text("¥\(yuanText(order.amountFen))")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundColor(OCTheme.text)
-                Text(order.statusTitle)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(orderStatusColor(order))
-                    .padding(.horizontal, 7)
-                    .frame(height: 18)
-                    .background(orderStatusColor(order).opacity(0.12))
-                    .clipShape(Capsule())
-            }
+            Spacer(minLength: 8)
+            Text(order.isPaid ? "+\(order.coins)" : "\(order.coins)")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(order.isPaid ? OCTheme.goldBrand : OCTheme.secondaryText)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 9)
+        .padding(.vertical, 12)
     }
 
     private func orderStatusColor(_ order: RechargeOrder) -> Color {
         if order.isPaid { return OCTheme.online }
         if order.isClosed { return OCTheme.danger }
-        return OCTheme.primary
+        return OCTheme.orange
     }
 
     // MARK: - 数据
@@ -592,6 +610,12 @@ struct RechargeView: View {
         if rechargeEnabled { await loadOrders() }
     }
 
+    private func normalizeChannel() {
+        if channel.isEmpty || !channelCodes.contains(channel) {
+            channel = channelCodes.first ?? ""
+        }
+    }
+
     private func loadOrders() async {
         guard !ordersLoading else { return }
         ordersLoading = true
@@ -600,45 +624,23 @@ struct RechargeView: View {
                 "/wallet/recharge/orders",
                 query: ["limit": "20"]
             )
-            orders = response.orders.sorted { $0.id > $1.id }
-            if currentOrder == nil, let pending = orders.first(where: { $0.isPending }) {
-                currentOrder = pending
-                startPolling(orderId: pending.id)
-            }
+            orders = response.orders
         } catch {
-            // 订单列表失败不影响充值表单。
+            orders = []
         }
         ordersLoading = false
     }
 
-    private func normalizeChannel() {
-        let codes = channelCodes
-        if !codes.contains(channel) { channel = codes.first ?? "" }
-    }
-
     private func submit() {
-        guard canSubmit, let options else { return }
-        guard options.enabled else {
-            submitError = "充值功能暂未开放"
-            return
-        }
-        guard !channel.isEmpty else {
-            submitError = "请选择支付方式"
-            return
-        }
-        guard fen > 0 else {
-            submitError = "请输入正确的充值金额"
-            return
-        }
-        guard amountError == nil else {
-            submitError = amountError
-            return
-        }
-        submitError = nil
+        guard canSubmit else { return }
         submitting = true
-        let body: APIClient.JSONBody = ["channel": channel, "amountFen": fen]
+        submitError = nil
         Task {
             do {
+                let body: APIClient.JSONBody = [
+                    "amountFen": fen,
+                    "channel": channel
+                ]
                 let result: RechargeCreateResult = try await APIClient.shared.post(
                     "/wallet/recharge",
                     body: body
@@ -647,9 +649,9 @@ struct RechargeView: View {
                 currentOrder = result.order
                 amountText = ""
                 await loadOrders()
-                if result.order.id > 0 { startPolling(orderId: result.order.id) }
-                let link = result.payUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-                if channel != "usdt", !link.isEmpty { openPayURL(link) }
+                if let order = currentOrder, order.isPending {
+                    startPolling(order.id)
+                }
             } catch {
                 submitError = OCPageError.text(of: error)
             }
@@ -657,105 +659,63 @@ struct RechargeView: View {
         }
     }
 
-    private func startPolling(orderId: Int) {
+    private func startPolling(_ orderId: Int) {
         pollTask?.cancel()
-        guard orderId > 0 else { return }
         pollTask = Task {
             while !Task.isCancelled {
-                do {
-                    try await Task.sleep(nanoseconds: 3_000_000_000)
-                } catch {
-                    return
-                }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
                 if Task.isCancelled { return }
-                do {
-                    let response: RechargeOrderResponse = try await APIClient.shared.get(
-                        "/wallet/recharge/\(orderId)"
-                    )
-                    await handle(response.order)
-                    if response.order.isPaid || response.order.isClosed { return }
-                } catch {
-                    // 网络波动时继续下一轮。
-                }
+                await pollOnce(orderId)
+                if let order = currentOrder, !order.isPending { return }
             }
         }
     }
 
     private func pollOnce(_ orderId: Int) async {
-        guard orderId > 0 else { return }
         do {
-            let response: RechargeOrderResponse = try await APIClient.shared.get(
-                "/wallet/recharge/\(orderId)"
-            )
-            await handle(response.order)
+            let response: RechargeOrderResponse = try await APIClient.shared.get("/wallet/recharge/\(orderId)")
+            let order = response.order
+            currentOrder = order
+            if order.isPaid { await app.refreshMe() }
+            await loadOrders()
         } catch {
-            app.showToast(OCPageError.text(of: error))
-        }
-    }
-
-    private func handle(_ order: RechargeOrder) async {
-        currentOrder = order
-        if let index = orders.firstIndex(where: { $0.id == order.id }) {
-            orders[index] = order
-        } else if order.id > 0 {
-            orders.insert(order, at: 0)
-        }
-        if order.isPaid {
-            if paidOrderId != order.id {
-                paidOrderId = order.id
-                await app.refreshMe()
-                app.showToast("充值到账 \(order.coins) 橘子币")
-                await loadOrders()
-            }
-            pollTask?.cancel()
-        } else if order.isClosed {
-            app.showToast("订单\(order.statusTitle)，请重新下单")
-            pollTask?.cancel()
-        }
-    }
-
-    private func openPayURL(_ raw: String) {
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, let url = URL(string: value) else {
-            app.showToast("支付链接无效")
             return
         }
-        UIApplication.shared.open(url)
     }
 
-    private func copy(_ raw: String) {
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        UIPasteboard.general.string = value
-        app.showToast("已复制")
-    }
-
-    private func sanitizeAmount(_ raw: String) -> String {
+    private func sanitizeAmount(_ value: String) -> String {
         var result = ""
-        var hasDot = false
-        var decimals = 0
-        for character in raw {
+        var dot = false
+        for character in value {
             if character.isNumber {
-                if hasDot {
-                    guard decimals < 2 else { continue }
-                    decimals += 1
-                }
                 result.append(character)
-            } else if character == ".", !hasDot {
-                hasDot = true
+            } else if character == ".", !dot {
+                dot = true
                 result.append(character)
             }
+            if result.count > 12 { break }
         }
-        if result.hasPrefix(".") { result = "0" + result }
         return result
     }
 
-    private func yuanText(_ fen: Int) -> String {
-        let value = Double(max(0, fen)) / 100
-        var text = String(format: "%.2f", value)
-        while text.hasSuffix("0") && text.contains(".") { text.removeLast() }
-        if text.hasSuffix(".") { text.removeLast() }
-        return text.isEmpty ? "0" : text
+    private func yuanText(_ fenValue: Int) -> String {
+        let yuan = Double(fenValue) / 100
+        if yuan == yuan.rounded() { return String(Int(yuan)) }
+        return String(format: "%.2f", yuan)
+    }
+
+    private func rateText(_ rate: Double) -> String {
+        if rate == rate.rounded() { return String(Int(rate)) }
+        return String(format: "%.2f", rate)
+    }
+
+    private func channelIcon(_ code: String) -> String {
+        switch code {
+        case "alipay": return "a.circle.fill"
+        case "wechat": return "message.fill"
+        case "usdt": return "bitcoinsign.circle.fill"
+        default: return "creditcard.fill"
+        }
     }
 
     private func channelTitle(_ code: String) -> String {
@@ -763,61 +723,115 @@ struct RechargeView: View {
         case "alipay": return "支付宝"
         case "wechat": return "微信支付"
         case "usdt": return "USDT"
-        default: return code.isEmpty ? "在线支付" : code
-        }
-    }
-
-    private func channelSubtitle(_ code: String) -> String {
-        switch code {
-        case "alipay": return "支付宝扫码支付"
-        case "wechat": return "微信扫码支付"
-        case "usdt": return "TRC20 网络转账"
         default: return "在线支付"
         }
     }
 
-    private func channelIcon(_ code: String) -> String {
-        switch code {
-        case "alipay": return "a.circle.fill"
-        case "wechat": return "message.fill"
-        case "usdt": return "dollarsign.circle.fill"
-        default: return "creditcard.fill"
+    private func openPayURL(_ raw: String) {
+        guard let url = URL(string: raw) else {
+            app.showToast("支付链接无效")
+            return
         }
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+    }
+}
+
+/// 充值页分组卡：白底圆角 20 + 橙色标题条 16 Bold。
+struct RechargeSectionCard<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [OCTheme.orangeLight, OCTheme.orangeDeep],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(width: 3, height: 15)
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 15)
+            .padding(.trailing, 15)
+            .padding(.top, 15)
+            .padding(.bottom, 10)
+
+            content()
+        }
+        .frame(maxWidth: .infinity)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .shadow(color: OCTheme.meCardShadow.opacity(0.10), radius: 4, x: 0, y: 4)
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+    }
+}
+
+/// 换行布局：用于快捷金额胶囊（对齐 Compose FlowRow）。
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? 0
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            usedWidth = max(usedWidth, x - spacing)
+        }
+        return CGSize(width: maxWidth > 0 ? maxWidth : usedWidth, height: y + rowHeight)
     }
 
-    private func channelColor(_ code: String) -> Color {
-        switch code {
-        case "alipay": return Color(hex: 0x1677FF)
-        case "wechat": return Color(hex: 0x2AAE68)
-        case "usdt": return Color(hex: 0x26A17B)
-        default: return OCTheme.primary
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
         }
     }
 }
 
-// MARK: - 二维码
-
-private struct RechargeQRCodeView: View {
+/// 二维码渲染（CIQRCodeGenerator）。
+struct RechargeQRCodeView: View {
     let text: String
     var size: CGFloat = 170
 
-    @State private var image: UIImage?
-
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.white)
-            if let image {
+        Group {
+            if let image = Self.make(text) {
                 Image(uiImage: image)
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
-                    .padding(8)
             } else {
-                VStack(spacing: 6) {
-                    Image(systemName: "qrcode")
-                        .font(.system(size: 26, weight: .light))
-                        .foregroundColor(OCTheme.tertiaryText)
+                ZStack {
+                    OCTheme.fieldBackground
                     Text("二维码不可用")
                         .font(.system(size: 11))
                         .foregroundColor(OCTheme.secondaryText)
@@ -825,27 +839,24 @@ private struct RechargeQRCodeView: View {
             }
         }
         .frame(width: size, height: size)
+        .padding(6)
+        .background(OCTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(OCTheme.separator, lineWidth: 0.5)
+                .stroke(OCTheme.separator, lineWidth: 1)
         )
-        .task(id: text) {
-            image = RechargeQRCode.image(text)
-        }
     }
-}
 
-private enum RechargeQRCode {
-    static func image(_ text: String) -> UIImage? {
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty, let data = value.data(using: .utf8) else { return nil }
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = data
-        filter.correctionLevel = "M"
+    static func make(_ text: String) -> UIImage? {
+        guard !text.isEmpty,
+              let data = text.data(using: .utf8),
+              let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(data, forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
         guard let output = filter.outputImage else { return nil }
         let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        let context = CIContext(options: nil)
+        let context = CIContext()
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
         return UIImage(cgImage: cgImage)
     }

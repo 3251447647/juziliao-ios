@@ -22,20 +22,24 @@ struct FavoritesView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: 0) {
                 if loading && items.isEmpty {
                     OCLoadingView()
                 } else if let errorText, items.isEmpty {
                     OCErrorView(message: errorText, retry: { Task { await loadFirstPage() } })
                 } else if items.isEmpty {
                     OCEmptyState(
-                        icon: "star",
+                        icon: "bubble.left",
                         title: "还没有收藏",
-                        subtitle: "长按聊天消息即可收藏，方便随时查看"
+                        subtitle: "长按消息即可收藏"
                     )
                 } else {
                     ForEach(items) { item in
-                        favoriteCard(item)
+                        favoriteRow(item)
+                        Rectangle()
+                            .fill(OCTheme.separator)
+                            .frame(height: 0.5)
+                            .padding(.leading, 70)
                     }
                     if hasMore {
                         Button {
@@ -43,7 +47,7 @@ struct FavoritesView: View {
                         } label: {
                             Text(loadingMore ? "加载中…" : "加载更多")
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(OCTheme.primary)
+                                .foregroundColor(OCTheme.orange)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 44)
                         }
@@ -52,7 +56,6 @@ struct FavoritesView: View {
                     }
                 }
             }
-            .padding(12)
         }
         .background(OCTheme.background)
         .navigationTitle("我的收藏")
@@ -77,52 +80,76 @@ struct FavoritesView: View {
         }
     }
 
-    private func favoriteCard(_ item: FavoriteItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    /// 收藏行：42dp 类型图标块（圆角 11）+ 标题 14 Medium + 时间 10 + 预览 13 + 「取消收藏」。
+    private func favoriteRow(_ item: FavoriteItem) -> some View {
+        let message = item.message
+        return HStack(spacing: 10) {
             NavigationLink {
                 FavoriteDetailView(favorite: item) { removedId in
                     items.removeAll { $0.id == removedId }
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        OCAvatar(url: item.message.sender?.avatar, size: 22, name: item.message.sender?.displayName ?? "")
-                        Text(item.message.sender?.displayName ?? "消息")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(OCTheme.secondaryText)
-                            .lineLimit(1)
-                        Spacer(minLength: 6)
-                        Text(TimeText.feed(item.createdAt ?? item.message.createdAt))
-                            .font(.system(size: 11))
-                            .foregroundColor(OCTheme.tertiaryText)
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(OCTheme.background)
+                        Image(systemName: favoriteIcon(message.type))
+                            .font(.system(size: 19))
+                            .foregroundColor(OCTheme.orange)
                     }
+                    .frame(width: 42, height: 42)
 
-                    content(item.message)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(item.conversationTitle?.isEmpty == false ? (item.conversationTitle ?? "") : "聊天")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(OCTheme.text)
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            Text(TimeText.conversation(item.createdAt ?? message.createdAt))
+                                .font(.system(size: 10))
+                                .foregroundColor(OCTheme.secondaryText)
+                        }
+                        Text(favoritePreview(message))
+                            .font(.system(size: 13))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
-            HStack(spacing: 8) {
-                if let title = item.conversationTitle, !title.isEmpty {
-                    Text(title)
-                        .font(.system(size: 11))
-                        .foregroundColor(OCTheme.tertiaryText)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 6)
-                Button("取消收藏") {
-                    pendingDelete = FavoriteDeleteBox(item: item)
-                }
-                .font(.system(size: 12))
-                .foregroundColor(OCTheme.secondaryText)
-                .buttonStyle(.plain)
+            Button {
+                pendingDelete = FavoriteDeleteBox(item: item)
+            } label: {
+                Text("取消收藏")
+                    .font(.system(size: 11))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.horizontal, 4)
+                    .frame(height: 30)
             }
+            .buttonStyle(.plain)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .ocCardStyle()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(OCTheme.card)
+    }
+
+    private func favoriteIcon(_ type: String) -> String {
+        switch type {
+        case "image": return "photo.fill"
+        case "voice": return "mic.fill"
+        case "video": return "video.fill"
+        default: return "bubble.left"
+        }
+    }
+
+    private func favoritePreview(_ message: Message) -> String {
+        let value = preview(message).trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? "[消息]" : value
     }
 
     @ViewBuilder

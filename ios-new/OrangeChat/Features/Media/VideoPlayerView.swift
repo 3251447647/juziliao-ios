@@ -12,7 +12,7 @@ struct VideoPlayerView: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            OCTheme.viewerCanvas
                 .ignoresSafeArea()
 
             if let player {
@@ -50,7 +50,7 @@ struct VideoPlayerView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 38, height: 38)
-                    .background(Color.white.opacity(0.16))
+                    .background(OCTheme.mediaChromeFill)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)

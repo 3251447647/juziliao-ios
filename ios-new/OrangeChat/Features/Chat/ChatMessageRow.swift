@@ -7,7 +7,43 @@ struct ChatImageTarget: Identifiable {
 }
 
 enum ChatMedia {
-    /// 气泡内图片宽高比，按 180pt 宽、最大 240pt 高做钳制。
+    /// Android `mediaBubbleSize`：最大 240×320、最小边 48，按图片真实宽高比钳制。
+    static func bubbleSize(for message: Message) -> CGSize {
+        let ratio = aspectRatio(for: message)
+        let maxWidth: CGFloat = 240
+        let maxHeight: CGFloat = 320
+        let minSide: CGFloat = 48
+        var width = maxWidth
+        var height = width / ratio
+        if height > maxHeight {
+            height = maxHeight
+            width = height * ratio
+        }
+        if width < minSide {
+            width = minSide
+            height = width / ratio
+        }
+        if height < minSide {
+            height = minSide
+            width = height * ratio
+        }
+        return CGSize(
+            width: min(max(width, minSide), maxWidth),
+            height: min(max(height, minSide), maxHeight)
+        )
+    }
+
+    /// Android `stickerBubbleSize`：最大边 120、最小边 36，保持宽高比。
+    static func stickerSize(for message: Message) -> CGSize {
+        let ratio = aspectRatio(for: message)
+        let maxEdge: CGFloat = 120
+        let minEdge: CGFloat = 36
+        if ratio >= 1 {
+            return CGSize(width: maxEdge, height: min(max(maxEdge / ratio, minEdge), maxEdge))
+        }
+        return CGSize(width: min(max(maxEdge * ratio, minEdge), maxEdge), height: maxEdge)
+    }
+
     static func aspectRatio(for message: Message) -> CGFloat {
         let size = MediaContent.size(from: message.content)
         var ratio: CGFloat = 4.0 / 3.0
@@ -16,9 +52,8 @@ enum ChatMedia {
         } else if let width = message.mediaWidth, let height = message.mediaHeight, width > 0, height > 0 {
             ratio = CGFloat(width) / CGFloat(height)
         }
-        let minRatio: CGFloat = 180.0 / 240.0
-        let maxRatio: CGFloat = 240.0 / 120.0
-        return min(max(ratio, minRatio), maxRatio)
+        guard ratio.isFinite, ratio > 0 else { return 4.0 / 3.0 }
+        return ratio
     }
 
     static func imageURL(for message: Message) -> URL? {
@@ -32,6 +67,7 @@ enum ChatMedia {
 
 // MARK: - 消息行
 
+/// 单条消息：Android `MessageItem` —— 行内边距 14/12、头像 40 圆角 12、气泡最大宽 280。
 struct ChatMessageRow: View {
     let message: Message
     let card: ChatCardPayload?
@@ -39,11 +75,15 @@ struct ChatMessageRow: View {
     let showName: Bool
     let senderName: String
     let roleLabel: String
+    let senderVipLevel: Int
+    let senderPretty: Bool
+    let senderOrangeId: String
     let myAvatar: String?
     let myName: String
     let selecting: Bool
     let selected: Bool
     let isPlayingVoice: Bool
+    let readLabel: String?
     let onImageTap: (URL) -> Void
     let onCardTap: () -> Void
     let onVoiceTap: () -> Void
@@ -54,6 +94,38 @@ struct ChatMessageRow: View {
     @State private var suppressTap = false
 
     var body: some View {
+        if message.isRecalled {
+            recalledLine
+        } else {
+            messageRow
+        }
+    }
+
+    // MARK: 撤回提示
+
+    private var recalledLine: some View {
+        Text(recalledText)
+            .font(OCFont.captionSmall)
+            .foregroundColor(OCTheme.secondaryText)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+            .onLongPressGesture(minimumDuration: 0.45) {
+                onLongPress()
+            }
+    }
+
+    private var recalledText: String {
+        let byAdmin = (message.recalledBy ?? 0) > 0 && message.recalledBy != message.senderId
+        if byAdmin || showName { return "管理员撤回了一条消息" }
+        return isMine ? "你撤回了一条消息" : "对方撤回了一条消息"
+    }
+
+    // MARK: 正常消息
+
+    private var messageRow: some View {
         HStack(alignment: .top, spacing: 8) {
             if selecting && !isMine {
                 selectionMark
@@ -61,19 +133,20 @@ struct ChatMessageRow: View {
             if !isMine {
                 avatar
             }
+            if selecting && isMine {
+                Spacer(minLength: 0)
+            }
             bodyColumn
             if isMine {
                 avatar
             }
-            if selecting && isMine {
-                selectionMark
+            if selecting && !isMine {
+                Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 2)
-        .padding(.vertical, 3)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
-        .background(selected ? OCTheme.primarySoft.opacity(0.85) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .contentShape(Rectangle())
         .onTapGesture {
             if selecting {
@@ -98,66 +171,76 @@ struct ChatMessageRow: View {
     private var avatar: some View {
         OCAvatar(
             url: isMine ? myAvatar : message.sender?.avatar,
-            size: 38,
-            corner: 12,
+            size: 40,
+            corner: OCTheme.avatarChatRadius,
             name: isMine ? myName : senderName,
-            isGroup: false
+            isGroup: false,
+            vipLevel: 0,
+            pretty: false
         )
     }
 
     private var bodyColumn: some View {
-        VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+        VStack(alignment: isMine ? .trailing : .leading, spacing: 0) {
             if showName {
                 nameLine
-            }
-            if let reply = message.replyTo, !message.isRecalled {
-                ChatReplyQuote(reply: reply, isMine: isMine) {
-                    if let id = reply.messageId, id > 0 {
-                        onReplyTap(id)
-                    }
-                }
-                .allowsHitTesting(!selecting)
+                    .padding(.bottom, 2)
             }
             content
                 .allowsHitTesting(!selecting)
+            if let readLabel {
+                Text(readLabel)
+                    .font(OCFont.labelSmall)
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.top, 3)
+                    .padding(.trailing, 4)
+            }
         }
-        .frame(maxWidth: 300, alignment: isMine ? .trailing : .leading)
+        .frame(maxWidth: 280, alignment: isMine ? .trailing : .leading)
     }
 
     private var nameLine: some View {
         HStack(spacing: 4) {
             Text(senderName)
-                .font(.system(size: 11))
-                .foregroundColor(OCTheme.secondaryText)
+                .font(OCFont.captionSmall)
+                .foregroundColor(
+                    OCTheme.nicknameColor(
+                        vipLevel: senderVipLevel,
+                        pretty: senderPretty,
+                        fallback: OCTheme.secondaryText
+                    )
+                )
                 .lineLimit(1)
+                .frame(maxWidth: 150, alignment: .leading)
             if !roleLabel.isEmpty {
-                Text(roleLabel)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundColor(roleLabel == "群主" ? OCTheme.goldText : OCTheme.primary)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(OCTheme.primarySoft)
-                    .clipShape(Capsule())
+                OCGroupRoleBadge(label: roleLabel)
+            }
+            if senderVipLevel > 0 || senderPretty {
+                HStack(spacing: 3) {
+                    if senderVipLevel > 0 {
+                        OCVipBadge(level: senderVipLevel)
+                    }
+                    if senderPretty {
+                        OCCompactPrettyBadge(number: senderOrangeId, showNumber: false)
+                    }
+                }
+                .fixedSize()
+                .frame(maxWidth: 110, alignment: .leading)
             }
         }
         .padding(.leading, 4)
     }
 
     private var selectionMark: some View {
-        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 20, weight: .medium))
-            .foregroundColor(selected ? OCTheme.primary : OCTheme.tertiaryText)
-            .frame(width: 24, height: 38)
+        Image(systemName: selected ? "checkmark.square.fill" : "square")
+            .font(OCFont.iconLarge)
+            .foregroundColor(selected ? OCTheme.orange : OCTheme.secondaryText)
+            .frame(width: 24, height: 40)
     }
 
     @ViewBuilder
     private var content: some View {
-        if message.isRecalled {
-            Text(isMine ? "你撤回了一条消息" : "对方撤回了一条消息")
-                .font(.system(size: 12))
-                .foregroundColor(OCTheme.tertiaryText)
-                .padding(.vertical, 4)
-        } else if let card {
+        if let card {
             ChatCardBubble(card: card, isMine: isMine, onTap: handleCardTap)
         } else if ChatCardPayload.isCardContent(message.content) {
             genericBubble(text: "[卡片消息]")
@@ -176,10 +259,25 @@ struct ChatMessageRow: View {
         let text = MediaContent.text(from: message.content)
             ?? (message.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return ChatBubble(isMine: isMine) {
-            Text(text.isEmpty ? "[空消息]" : text)
-                .font(.system(size: 15))
-                .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                if let reply = message.replyTo {
+                    replyQuote(reply)
+                }
+                Text(text.isEmpty ? "[空消息]" : text)
+                    .font(OCFont.bodyLarge)
+                    .lineSpacing(OCLineHeight.bodyLarge)
+                    .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func replyQuote(_ reply: ReplyTo) -> some View {
+        ChatReplyQuote(reply: reply, isMine: isMine) {
+            if let id = reply.messageId, id > 0 {
+                onReplyTap(id)
+            }
         }
     }
 
@@ -188,24 +286,29 @@ struct ChatMessageRow: View {
         if ChatMedia.isSticker(message) {
             stickerContent
         } else if let url = ChatMedia.imageURL(for: message) {
-            Button {
-                handleImageTap(url)
-            } label: {
-                imageView(url: url, ratio: ChatMedia.aspectRatio(for: message))
+            VStack(alignment: .leading, spacing: 5) {
+                if let reply = message.replyTo {
+                    replyQuote(reply)
+                }
+                Button {
+                    handleImageTap(url)
+                } label: {
+                    imageView(url: url, size: ChatMedia.bubbleSize(for: message))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         } else {
             genericBubble(text: "[图片]")
         }
     }
 
-    private func imageView(url: URL, ratio: CGFloat) -> some View {
+    private func imageView(url: URL, size: CGSize) -> some View {
         AsyncImage(url: url) { phase in
             switch phase {
             case .success(let image):
                 image
                     .resizable()
-                    .scaledToFill()
+                    .scaledToFit()
             case .failure:
                 imageFallback
             default:
@@ -214,15 +317,16 @@ struct ChatMessageRow: View {
                     .background(OCTheme.fieldBackground)
             }
         }
-        .frame(width: 180, height: max(120, 180 / ratio))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(width: size.width, height: size.height)
+        .background(OCTheme.separator)
+        .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
     }
 
     private var imageFallback: some View {
         ZStack {
             OCTheme.fieldBackground
             Image(systemName: "photo")
-                .font(.system(size: 24))
+                .font(OCFont.iconLarge)
                 .foregroundColor(OCTheme.tertiaryText)
         }
     }
@@ -230,6 +334,7 @@ struct ChatMessageRow: View {
     @ViewBuilder
     private var stickerContent: some View {
         if let url = ChatMedia.imageURL(for: message) {
+            let size = ChatMedia.stickerSize(for: message)
             AsyncImage(url: url) { phase in
                 if case .success(let image) = phase {
                     image
@@ -239,29 +344,51 @@ struct ChatMessageRow: View {
                     imageFallback
                 }
             }
-            .frame(width: 110, height: 110)
+            .frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: OCTheme.avatarCommentRadius, style: .continuous))
         } else {
             Text("[表情]")
-                .font(.system(size: 15))
+                .font(OCFont.bodyLarge)
                 .foregroundColor(OCTheme.text)
                 .padding(10)
                 .background(OCTheme.bubbleOther)
-                .clipShape(RoundedRectangle(cornerRadius: OCTheme.bubbleRadius, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
     }
 
     private var voiceContent: some View {
         Button(action: handleVoiceTap) {
-            ChatBubble(isMine: isMine) {
-                HStack(spacing: 7) {
-                    Image(systemName: isPlayingVoice ? "waveform.circle.fill" : "waveform")
-                        .font(.system(size: 15))
-                        .foregroundColor(isMine ? .white : OCTheme.primary)
-                    Text("\(max(1, message.duration ?? 0))\"")
-                        .font(.system(size: 14))
-                        .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
+            VStack(alignment: .leading, spacing: 5) {
+                if let reply = message.replyTo {
+                    replyQuote(reply)
                 }
+                HStack(spacing: 5) {
+                    Image(systemName: "mic.fill")
+                        .font(OCFont.iconRegular)
+                        .foregroundColor(
+                            isPlayingVoice
+                                ? OCTheme.orangeDeep
+                                : (isMine ? OCTheme.bubbleTextMine : OCTheme.text)
+                        )
+                    VoiceWaveform(
+                        color: isPlayingVoice
+                            ? OCTheme.orange
+                            : (isMine ? OCTheme.bubbleTextMine.opacity(0.8) : OCTheme.text.opacity(0.8)),
+                        seed: (message.duration ?? 0) + message.id + (message.senderId ?? 0)
+                    )
+                    .frame(width: 64, height: 16)
+                    .padding(.leading, 2)
+                    Text("\(max(1, message.duration ?? 0))\"")
+                        .font(OCFont.bodySmall)
+                        .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
+                        .padding(.leading, 2)
+                }
+                .frame(minWidth: 86, alignment: .leading)
             }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 12)
+            .background(isMine ? AnyShapeStyle(OCTheme.bubbleMine) : AnyShapeStyle(OCTheme.bubbleOther))
+            .clipShape(ChatBubbleShape(isMine: isMine))
         }
         .buttonStyle(.plain)
     }
@@ -269,7 +396,8 @@ struct ChatMessageRow: View {
     private func genericBubble(text: String) -> some View {
         ChatBubble(isMine: isMine) {
             Text(text)
-                .font(.system(size: 15))
+                .font(OCFont.bodyLarge)
+                .lineSpacing(OCLineHeight.bodyLarge)
                 .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
         }
     }
@@ -299,8 +427,34 @@ struct ChatMessageRow: View {
     }
 }
 
+// MARK: - 语音波形
+
+/// Android `VoiceWaveform`：12 根 4dp 圆角竖条，高度由种子决定，仅用于视觉。
+private struct VoiceWaveform: View {
+    let color: Color
+    let seed: Int
+
+    var body: some View {
+        let bars = 12
+        let gap: CGFloat = 64 / CGFloat(bars)
+        let barWidth = gap * 0.42
+        HStack(spacing: 0) {
+            ForEach(0..<bars, id: \.self) { index in
+                let factor = 0.3 + CGFloat((seed >> (index % 12)) & 7) / 10
+                let height = min(max(16 * factor, 4), 16)
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(color)
+                    .frame(width: barWidth, height: height)
+                    .frame(width: gap)
+            }
+        }
+        .frame(width: 64, height: 16, alignment: .center)
+    }
+}
+
 // MARK: - 引用块
 
+/// 气泡内引用块：Android `ReplyQuote` —— 12sp/16 行高、最多 2 行、圆角 6、内边距 8/5。
 private struct ChatReplyQuote: View {
     let reply: ReplyTo
     let isMine: Bool
@@ -308,47 +462,115 @@ private struct ChatReplyQuote: View {
 
     var body: some View {
         Button(action: onTap) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(reply.displaySenderName)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(isMine ? OCTheme.primaryDark : OCTheme.primary)
-                    .lineLimit(1)
-                Text(reply.displayPreview)
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .lineLimit(2)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .frame(maxWidth: 230, alignment: .leading)
-            .background(OCTheme.quoteFill)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            (nameText + Text("：" + previewText))
+                .font(OCFont.bodySmall)
+                .lineSpacing(4)
+                .foregroundColor(
+                    isMine
+                        ? OCTheme.bubbleTextMine.opacity(0.88)
+                        : OCTheme.secondaryText
+                )
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(isMine ? OCTheme.bubbleMineQuoteFill : OCTheme.background)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    private var nameText: Text {
+        Text(reply.displaySenderName).fontWeight(.medium)
+    }
+
+    private var previewText: String {
+        reply.displayPreview
     }
 }
 
 // MARK: - 气泡
 
+/// 气泡：Android 形状 topStart/topEnd = 16，靠头像一侧底角 = 4，另一侧 = 16。
 struct ChatBubble<Content: View>: View {
     let isMine: Bool
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         content()
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(bubbleBackground)
-            .clipShape(
-                RoundedRectangle(cornerRadius: OCTheme.bubbleRadius, style: .continuous)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                isMine
+                    ? AnyShapeStyle(OCTheme.bubbleMine)
+                    : AnyShapeStyle(OCTheme.bubbleOther)
             )
+            .clipShape(ChatBubbleShape(isMine: isMine))
+    }
+}
+
+struct ChatBubbleShape: Shape {
+    let isMine: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let topStart: CGFloat = 16
+        let topEnd: CGFloat = 16
+        let bottomEnd: CGFloat = isMine ? 4 : 16
+        let bottomStart: CGFloat = isMine ? 16 : 4
+
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + topStart, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - topEnd, y: rect.minY))
+        addCorner(
+            to: &path,
+            center: CGPoint(x: rect.maxX - topEnd, y: rect.minY + topEnd),
+            radius: topEnd,
+            start: -90,
+            end: 0
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - bottomEnd))
+        addCorner(
+            to: &path,
+            center: CGPoint(x: rect.maxX - bottomEnd, y: rect.maxY - bottomEnd),
+            radius: bottomEnd,
+            start: 0,
+            end: 90
+        )
+        path.addLine(to: CGPoint(x: rect.minX + bottomStart, y: rect.maxY))
+        addCorner(
+            to: &path,
+            center: CGPoint(x: rect.minX + bottomStart, y: rect.maxY - bottomStart),
+            radius: bottomStart,
+            start: 90,
+            end: 180
+        )
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + topStart))
+        addCorner(
+            to: &path,
+            center: CGPoint(x: rect.minX + topStart, y: rect.minY + topStart),
+            radius: topStart,
+            start: 180,
+            end: 270
+        )
+        path.closeSubpath()
+        return path
     }
 
-    private var bubbleBackground: AnyShapeStyle {
-        if isMine {
-            return AnyShapeStyle(OCTheme.bubbleMine)
-        }
-        return AnyShapeStyle(OCTheme.bubbleOther)
+    private func addCorner(
+        to path: inout Path,
+        center: CGPoint,
+        radius: CGFloat,
+        start: Double,
+        end: Double
+    ) {
+        guard radius > 0 else { return }
+        path.addArc(
+            center: center,
+            radius: radius,
+            startAngle: .degrees(start),
+            endAngle: .degrees(end),
+            clockwise: false
+        )
     }
 }
 
@@ -379,7 +601,8 @@ struct ChatImageViewer: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(OCFont.iconSmall)
+                    .fontWeight(.bold)
                     .foregroundColor(.white)
                     .frame(width: 32, height: 32)
                     .background(Color.white.opacity(0.2))

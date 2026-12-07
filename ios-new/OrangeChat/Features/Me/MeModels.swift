@@ -463,3 +463,59 @@ struct PaymentPasswordResponse: Decodable {
         hasPaymentPassword = (try? container.decodeIfPresent(Bool.self, forKey: .hasPaymentPassword))
     }
 }
+
+// MARK: - 钱包提现记录
+
+/// GET /wallet/withdrawals 的单条记录（字段对齐 Android `WithdrawRecord`）。
+struct WithdrawRecord: Decodable, Identifiable {
+    var id: Int = 0
+    var amount: Int = 0
+    var method: String = ""
+    var status: String = ""
+    var remark: String = ""
+    var accountName: String = ""
+    var accountNo: String = ""
+    var createdAt: Int64 = 0
+
+    private enum CodingKeys: String, CodingKey {
+        case id, amount, method, status, remark, accountName, accountNo, createdAt
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        amount = (try? c.decodeIfPresent(Int.self, forKey: .amount)) ?? 0
+        method = (try? c.decodeIfPresent(String.self, forKey: .method)) ?? ""
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? ""
+        remark = (try? c.decodeIfPresent(String.self, forKey: .remark)) ?? ""
+        accountName = (try? c.decodeIfPresent(String.self, forKey: .accountName)) ?? ""
+        accountNo = (try? c.decodeIfPresent(String.self, forKey: .accountNo)) ?? ""
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0
+    }
+}
+
+/// 提现列表：服务端可能用 withdrawals / records / items / list 任一字段。
+struct WithdrawListResponse: Decodable {
+    var withdrawals: [WithdrawRecord] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case withdrawals, records, items, list
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        let primary = (try? c.decodeIfPresent([WithdrawRecord].self, forKey: .withdrawals)) ?? []
+        if !primary.isEmpty {
+            withdrawals = primary
+            return
+        }
+        let records = (try? c.decodeIfPresent([WithdrawRecord].self, forKey: .records)) ?? []
+        let items = (try? c.decodeIfPresent([WithdrawRecord].self, forKey: .items)) ?? []
+        let list = (try? c.decodeIfPresent([WithdrawRecord].self, forKey: .list)) ?? []
+        withdrawals = !records.isEmpty ? records : (!items.isEmpty ? items : list)
+    }
+}

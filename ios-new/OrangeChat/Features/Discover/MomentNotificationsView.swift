@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// 朋友圈互动通知：点赞 / 评论列表，分页与标已读。
+/// 对齐 Android `MomentNotificationsScreen`：卡片水平 12、圆角 16、内边距 12、引用块奶油底。
 struct MomentNotificationsView: View {
     @EnvironmentObject private var app: AppState
 
@@ -16,26 +17,17 @@ struct MomentNotificationsView: View {
 
     private let pageSize = 20
 
-    private var allRead: Bool { items.allSatisfy { $0.read } }
-
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: 8) {
                 content
             }
-            .padding(12)
+            .padding(.vertical, 8)
         }
         .background(OCTheme.background)
         .navigationTitle("互动消息")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button("全部已读", action: markAllRead)
-                    .font(.system(size: 13, weight: .medium))
-                    .disabled(marking || allRead)
-            }
-        }
         .refreshable { await loadFirstPage() }
         .task { await loadFirstPage() }
     }
@@ -69,11 +61,6 @@ struct MomentNotificationsView: View {
                     .onAppear {
                         Task { await loadMore() }
                     }
-            } else {
-                Text("没有更多了")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
-                    .padding(.vertical, 14)
             }
         }
     }
@@ -107,27 +94,33 @@ struct MomentNotificationsView: View {
                 vipLevel: item.actor?.vipLevel ?? 0,
                 pretty: item.actor?.prettyId ?? false
             )
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 0) {
                 header(item)
                 Text(actionText(item))
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(item.read ? OCTheme.secondaryText : OCTheme.primary)
+                    .foregroundColor(item.read ? OCTheme.secondaryText : OCTheme.orange)
+                    .padding(.top, 2)
                 if item.type == "comment", !item.commentText.isEmpty {
                     Text("「\(item.commentText)」")
                         .font(.system(size: 12))
                         .foregroundColor(OCTheme.secondaryText)
+                        .lineSpacing(17 - 12 - 2)
                         .lineLimit(2)
+                        .padding(.top, 3)
                 }
                 quote(item)
+                    .padding(.top, 7)
             }
             Spacer(minLength: 0)
         }
         .padding(12)
-        .ocCardStyle()
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 12)
     }
 
     private func header(_ item: MomentNotificationItem) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(item.actor?.displayName ?? "好友")
                 .font(.system(size: 14, weight: .semibold))
                 .ocNameStyle(
@@ -138,15 +131,15 @@ struct MomentNotificationsView: View {
             if (item.actor?.vipLevel ?? 0) > 0 {
                 OCTag(text: "VIP\(item.actor?.vipLevel ?? 0)")
             }
-            Spacer(minLength: 6)
+            Spacer(minLength: 5)
             if !item.read {
-                Circle()
-                    .fill(OCTheme.danger)
-                    .frame(width: 6, height: 6)
+                OCBadgeDot(size: 6)
+                Color.clear.frame(width: 5, height: 1)
             }
             Text(TimeText.relative(item.createdAt))
                 .font(.system(size: 10))
-                .foregroundColor(OCTheme.tertiaryText)
+                .foregroundColor(OCTheme.secondaryText)
+                .lineLimit(1)
         }
     }
 
@@ -160,18 +153,19 @@ struct MomentNotificationsView: View {
                         OCTheme.fieldBackground
                     }
                 }
-                .frame(width: 42, height: 42)
+                .frame(width: 44, height: 44)
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             Text(quoteText(item))
                 .font(.system(size: 12))
                 .foregroundColor(OCTheme.text)
+                .lineSpacing(17 - 12 - 2)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(8)
-        .background(OCTheme.fieldBackground)
+        .background(OCTheme.creamQuote)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
@@ -243,6 +237,7 @@ struct MomentNotificationsView: View {
                 for index in items.indices {
                     items[index].read = true
                 }
+                await app.refreshMomentNotifications()
             } catch {
                 app.showToast(OCPageError.text(of: error))
             }

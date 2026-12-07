@@ -37,7 +37,7 @@ struct GlobalSearchView: View {
             text: $keyword,
             submitLabel: .search
         )
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .onChange(of: keyword) { value in
             if value.count > maxKeywordLength {
@@ -144,7 +144,7 @@ struct GlobalSearchView: View {
             .font(.system(size: 11, weight: .medium))
             .foregroundColor(OCTheme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 20)
             .padding(.vertical, 7)
             .background(OCTheme.background)
     }
@@ -160,12 +160,12 @@ struct GlobalSearchView: View {
                 pretty: user.isPretty
             )
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Text(user.displayName)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 15))
                         .ocNameStyle(vipLevel: user.effectiveVipLevel, pretty: user.isPretty)
                         .lineLimit(1)
-                    if user.effectiveVipLevel > 0 {
+                    if user.effectiveVipLevel > 0 || user.isPretty {
                         OCTag(text: "VIP\(user.effectiveVipLevel)")
                     }
                 }
@@ -176,11 +176,17 @@ struct GlobalSearchView: View {
             Spacer(minLength: 8)
             Text(relationText(user))
                 .font(.system(size: 11))
-                .foregroundColor(OCTheme.primary)
+                .foregroundColor(OCTheme.orange)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
         .background(OCTheme.card)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
+                .padding(.leading, 68)
+        }
         .contentShape(Rectangle())
     }
 
@@ -215,11 +221,11 @@ struct GlobalSearchView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Text(group.displayName)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 15))
                         .foregroundColor(group.searchHasPretty ? OCTheme.groupPretty : OCTheme.text)
                         .lineLimit(1)
                     if group.searchHasPretty {
-                        OCTag(text: "靓号")
+                        OCTag(text: "靓号", colors: [OCTheme.groupPretty, OCTheme.groupPretty])
                     }
                 }
                 Text(group.searchSubtitle)
@@ -230,11 +236,17 @@ struct GlobalSearchView: View {
             Spacer(minLength: 8)
             Text(group.searchStatusText)
                 .font(.system(size: 11))
-                .foregroundColor(OCTheme.primary)
+                .foregroundColor(OCTheme.orange)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
         .background(OCTheme.card)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
+                .padding(.leading, 68)
+        }
         .contentShape(Rectangle())
     }
 
@@ -250,7 +262,7 @@ struct GlobalSearchView: View {
             )
             VStack(alignment: .leading, spacing: 3) {
                 Text(conversation.displayTitle)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 15))
                     .ocNameStyle(
                         vipLevel: conversation.effectivePeerVipLevel,
                         pretty: conversation.peerPretty ?? false
@@ -266,6 +278,12 @@ struct GlobalSearchView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
         .background(OCTheme.card)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
+                .padding(.leading, 68)
+        }
         .contentShape(Rectangle())
     }
 
@@ -283,13 +301,13 @@ struct GlobalSearchView: View {
                     Text(hit.conversationTitle.isEmpty
                          ? (hit.conversationType == "group" ? "群聊" : "聊天")
                          : hit.conversationTitle)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(size: 15))
                         .foregroundColor(OCTheme.text)
                         .lineLimit(1)
-                    Spacer(minLength: 6)
-                    Text(TimeText.feed(hit.message.createdAt))
-                        .font(.system(size: 10))
-                        .foregroundColor(OCTheme.tertiaryText)
+                    Spacer(minLength: 8)
+                    Text(TimeText.conversation(hit.message.createdAt))
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.secondaryText)
                 }
                 Text(messagePreview(hit))
                     .font(.system(size: 11))
@@ -300,6 +318,12 @@ struct GlobalSearchView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
         .background(OCTheme.card)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
+                .padding(.leading, 68)
+        }
         .contentShape(Rectangle())
     }
 

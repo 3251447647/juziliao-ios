@@ -10,12 +10,13 @@ struct ConversationRowModel: Identifiable {
     let isGroup: Bool
     let vipLevel: Int
     let pretty: Bool
+    let orangeId: String
+    let groupPretty: Bool
     let titleColor: Color
     let preview: String
     let time: String
     let unread: Int
     let muted: Bool
-    let hasMention: Bool
     let isPinned: Bool
 }
 
@@ -24,15 +25,22 @@ private enum ConversationRowBuilder {
         list.map { conversation in
             let isGroup = conversation.isGroup
             let vipLevel = isGroup ? 0 : conversation.effectivePeerVipLevel
-            let pretty = isGroup ? (conversation.groupPretty ?? false) : (conversation.peerPretty ?? false)
+            let pretty = isGroup
+                ? groupPretty(conversation)
+                : (conversation.peerPretty ?? false)
+            let orangeId = (conversation.peerOrangeId ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
             let timeSource = conversation.lastMessage?.createdAt ?? conversation.updatedAt
+            // Android：群靓号优先 GroupPrettyPurple；单聊走 PremiumName（靓号红 > 会员等级色 > TextMain）。
             let titleColor: Color
-            if isGroup && (conversation.groupHasPretty ?? false) {
-                titleColor = OCTheme.groupPretty
-            } else if pretty && !isGroup {
-                titleColor = OCTheme.pretty
+            if isGroup {
+                titleColor = pretty ? OCTheme.groupPretty : OCTheme.text
             } else {
-                titleColor = OCTheme.text
+                titleColor = OCTheme.nicknameColor(
+                    vipLevel: vipLevel,
+                    pretty: pretty,
+                    fallback: OCTheme.text
+                )
             }
             return ConversationRowModel(
                 id: conversation.id,
@@ -41,22 +49,31 @@ private enum ConversationRowBuilder {
                 isGroup: isGroup,
                 vipLevel: vipLevel,
                 pretty: pretty,
+                orangeId: orangeId,
+                groupPretty: isGroup && pretty,
                 titleColor: titleColor,
                 preview: preview(conversation, meId: meId),
                 time: TimeText.conversation(timeSource),
                 unread: conversation.unread,
                 muted: conversation.isMuted,
-                hasMention: conversation.hasMention,
                 isPinned: conversation.isPinned
             )
         }
+    }
+
+    /// Android `Conversation.groupHasPretty` = groupPretty || groupPrettyId 非空。
+    private static func groupPretty(_ conversation: Conversation) -> Bool {
+        if conversation.groupHasPretty == true || conversation.groupPretty == true { return true }
+        let prettyId = (conversation.groupPrettyId ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return !prettyId.isEmpty
     }
 
     /// 与 Android `Conversation.lastPreview` 一致：撤回 > 系统 > 我： > 群成员： > 原文。
     private static func preview(_ conversation: Conversation, meId: Int) -> String {
         guard let last = conversation.lastMessage else { return "" }
         let body = last.previewText
-        if last.isRecalled { return "消息已撤回" }
+        if last.isRecalled { return "[消息已撤回]" }
         if last.type == "system" || last.type == "group_notice" { return body }
         let senderId = last.senderId ?? 0
         if senderId != 0 && senderId == meId { return "我：" + body }
@@ -70,7 +87,7 @@ private enum ConversationRowBuilder {
 
 // MARK: - 首页
 
-/// 消息 Tab：会话列表。置顶在前、下拉刷新、点击进入聊天、长按出操作面板。
+/// 消息 Tab：会话列表。每行是 12dp 外边距 + 16 圆角白卡，置顶行用 pinnedRow 底色。
 struct HomeView: View {
     @EnvironmentObject private var app: AppState
     @ObservedObject private var router = ChatRouter.shared
@@ -80,8 +97,17 @@ struct HomeView: View {
     @State private var actionTarget: Conversation?
     @State private var showMarkAllRead = false
     @State private var loading = false
+    @State private var plusOpen = false
+    @State private var showScanner = false
+    @State private var showAnnouncementDetail = false
+    @State private var announcementDismissed = false
+    @State private var announcementKey = ""
 
     private var meId: Int { app.me?.id ?? 0 }
+
+    private var announcementText: String {
+        (app.publicConfig?.announcement ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         content
@@ -95,34 +121,50 @@ struct HomeView: View {
                     ChatView(conversationId: id)
                 }
             }
-            .background(OCTheme.background.ignoresSafeArea())
-            .navigationTitle("橘子聊")
+            .background(OCTheme.cream.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(OCTheme.card, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Button {
-                            showMarkAllRead = true
-                        } label: {
-                            Label("全部已读", systemImage: "checkmark.circle")
-                        }
-                        .disabled(app.unreadTotal == 0)
-                        Button {
-                            Task { await app.refreshConversations(showLoading: true) }
-                        } label: {
-                            Label("刷新", systemImage: "arrow.clockwise")
-                        }
+                ToolbarItem(placement: .principal) {
+                    Text("橘子聊")
+                        .font(OCFont.navTitle)
+                        .foregroundColor(OCTheme.text)
+                        .lineLimit(1)
+                }
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    NavigationLink {
+                        GlobalSearchView()
                     } label: {
-                        Image(systemName: "plus.circle")
-                            .font(.system(size: 18, weight: .medium))
+                        Image(systemName: "magnifyingglass")
+                            .font(OCFont.iconBar)
+                            .foregroundColor(OCTheme.text)
+                    }
+                    .accessibilityLabel("搜索")
+
+                    Button {
+                        plusOpen.toggle()
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(OCFont.iconBar)
                             .foregroundColor(OCTheme.text)
                     }
                     .accessibilityLabel("更多")
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if plusOpen {
+                    plusMenu
+                }
+            }
             .onAppear { handleAppear() }
             .onChange(of: app.conversations) { _ in rebuildRows() }
             .onChange(of: meId) { _ in rebuildRows() }
+            .onChange(of: router.conversationId) { value in
+                if value != nil { plusOpen = false }
+            }
+            .onChange(of: announcementText) { _ in refreshAnnouncementState() }
+            .onChange(of: app.publicConfig?.version) { _ in refreshAnnouncementState() }
             .onChange(of: scenePhase) { phase in
                 guard phase == .active else { return }
                 Task { await app.resume() }
@@ -135,6 +177,20 @@ struct HomeView: View {
                 }
                 .presentationDetents([.height(360)])
                 .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showScanner) {
+                ScannerView(
+                    onResult: { code in
+                        showScanner = false
+                        handleScan(code)
+                    },
+                    onCancel: {
+                        showScanner = false
+                    }
+                )
+            }
+            .sheet(isPresented: $showAnnouncementDetail) {
+                AnnouncementDetailSheet(text: announcementText)
             }
             .alert("全部标记已读", isPresented: $showMarkAllRead) {
                 Button("取消", role: .cancel) {}
@@ -153,6 +209,7 @@ struct HomeView: View {
         if rows.isEmpty && (app.conversationLoading || loading) {
             OCLoadingView(text: "加载会话…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(OCTheme.cream)
         } else if rows.isEmpty, let error = app.conversationError {
             ScrollView {
                 OCErrorView(message: error) {
@@ -160,16 +217,18 @@ struct HomeView: View {
                 }
                 .padding(.top, 80)
             }
+            .background(OCTheme.cream)
             .refreshable { await app.refreshConversations() }
         } else if rows.isEmpty {
             ScrollView {
                 OCEmptyState(
                     icon: "bubble.left.and.bubble.right",
-                    title: "还没有聊天",
-                    subtitle: "去通讯录找朋友聊聊吧，新消息会出现在这里"
+                    title: "还没有聊天，去找朋友聊聊吧",
+                    subtitle: "新的消息会出现在这里"
                 )
                 .padding(.top, 80)
             }
+            .background(OCTheme.cream)
             .refreshable { await app.refreshConversations() }
         } else {
             conversationList
@@ -178,25 +237,46 @@ struct HomeView: View {
 
     private var conversationList: some View {
         List {
+            Color.clear
+                .frame(height: 4)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            if !announcementText.isEmpty && !announcementDismissed {
+                announcementRow(announcementText)
+            }
+
             if let conversationError = app.conversationError, !conversationError.isEmpty {
-                Text(conversationError)
-                    .font(.system(size: 12))
-                    .foregroundColor(OCTheme.danger)
-                    .listRowSeparator(.hidden)
+                inlineRow(conversationError, color: OCTheme.danger)
             }
             if app.isOffline {
-                Text("网络已断开，正在重连…")
-                    .font(.system(size: 12))
-                    .foregroundColor(OCTheme.danger)
-                    .listRowSeparator(.hidden)
+                inlineRow("网络已断开，正在重连…", color: OCTheme.danger)
             }
+
             ForEach(rows) { row in
                 rowView(row)
             }
+
+            Color.clear
+                .frame(height: 14)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .background(OCTheme.cream)
         .refreshable { await app.refreshConversations() }
+    }
+
+    private func inlineRow(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(OCFont.captionSmall)
+            .foregroundColor(color)
+            .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
     }
 
     // MARK: 单行
@@ -206,12 +286,17 @@ struct HomeView: View {
             open(row.id)
         } label: {
             ConversationRowView(row: row)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .frame(minHeight: 48, alignment: .leading)
+                .background(row.isPinned ? OCTheme.pinnedRow : OCTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
-        .listRowBackground(
-            row.isPinned ? OCTheme.pinnedBarFill : OCTheme.card
-        )
+        .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
         .contextMenu {
             Button {
                 togglePinned(row.id)
@@ -231,6 +316,173 @@ struct HomeView: View {
                 Label("更多操作", systemImage: "ellipsis.circle")
             }
         }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button {
+                toggleMuted(row.id)
+            } label: {
+                Label(row.muted ? "取消免打扰" : "免打扰", systemImage: "bell.slash.fill")
+            }
+            .tint(OCTheme.swipeMute)
+
+            Button {
+                togglePinned(row.id)
+            } label: {
+                Label(row.isPinned ? "取消置顶" : "置顶", systemImage: "pin.fill")
+            }
+            .tint(OCTheme.orangeLight)
+        }
+    }
+
+    // MARK: 公告
+
+    private func announcementRow(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(OCTheme.orangeSoft)
+                Image(systemName: "megaphone.fill")
+                    .font(OCFont.iconMedium)
+                    .foregroundColor(OCTheme.orange)
+            }
+            .frame(width: 26, height: 26)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("公告")
+                    .font(OCFont.bodyCompactSemibold)
+                    .foregroundColor(OCTheme.text)
+                Text(text)
+                    .font(OCFont.bodySmall)
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineSpacing(OCLineHeight.bodySmall)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Color.clear
+                .frame(width: 28, height: 28)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 6)
+        .padding(.vertical, 10)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous)
+                .stroke(OCTheme.creamBorder, lineWidth: 1)
+        )
+        .overlay(alignment: .topTrailing) {
+            Button {
+                announcementDismissed = true
+                UserDefaults.standard.set(true, forKey: announcementKey)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(OCFont.iconSmall)
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 6)
+            .padding(.top, 10)
+            .accessibilityLabel("关闭公告")
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { showAnnouncementDetail = true }
+        .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+    }
+
+    // MARK: 顶部 + 菜单
+
+    private var plusMenu: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { plusOpen = false }
+
+            VStack(alignment: .trailing, spacing: 0) {
+                HomeMenuArrow()
+                    .fill(OCTheme.menuOverlay)
+                    .frame(width: 16, height: 8)
+                    .padding(.trailing, 10)
+
+                VStack(spacing: 0) {
+                    menuNavigationItem(icon: "person.2.badge.plus", label: "发起群聊") {
+                        CreateGroupView()
+                    }
+                    menuDivider
+                    menuNavigationItem(icon: "person.badge.plus", label: "添加朋友") {
+                        AddFriendView()
+                    }
+                    menuDivider
+                    menuItem(icon: "qrcode.viewfinder", label: "扫一扫") {
+                        plusOpen = false
+                        showScanner = true
+                    }
+                    menuDivider
+                    menuItem(icon: "checkmark.circle", label: "一键已读") {
+                        plusOpen = false
+                        showMarkAllRead = true
+                    }
+                }
+                .frame(width: 170)
+                .padding(.vertical, 5)
+                .background(OCTheme.menuOverlay)
+                .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
+                .shadow(color: OCTheme.menuShadow, radius: 16, x: 0, y: 6)
+            }
+            .padding(.trailing, 6)
+            .padding(.top, 2)
+        }
+        .ignoresSafeArea(edges: .bottom)
+    }
+
+    private func menuNavigationItem<Destination: View>(
+        icon: String,
+        label: String,
+        @ViewBuilder destination: @escaping () -> Destination
+    ) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            menuLabel(icon: icon, label: label)
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture().onEnded { plusOpen = false })
+    }
+
+    private func menuItem(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            menuLabel(icon: icon, label: label)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func menuLabel(icon: String, label: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(OCFont.iconRegular)
+                .foregroundColor(.white.opacity(0.92))
+                .frame(width: 17)
+            Text(label)
+                .font(OCFont.bodyCompact)
+                .fontWeight(.medium)
+                .foregroundColor(.white)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
+    }
+
+    private var menuDivider: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.12))
+            .frame(height: 0.5)
+            .padding(.horizontal, 12)
     }
 
     // MARK: 动作
@@ -255,14 +507,32 @@ struct HomeView: View {
         }
     }
 
+    private func handleScan(_ code: String) {
+        let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        app.showToast("已识别二维码")
+    }
+
     private func handleAppear() {
         rebuildRows()
+        refreshAnnouncementState()
         guard !loading else { return }
         loading = true
         Task {
             await app.refreshConversations(showLoading: app.conversations.isEmpty)
             loading = false
         }
+    }
+
+    private func refreshAnnouncementState() {
+        let text = announcementText
+        guard !text.isEmpty else {
+            announcementDismissed = true
+            return
+        }
+        let key = HomeAnnouncement.key(text: text, serverVersion: app.publicConfig?.version ?? "")
+        announcementKey = key
+        announcementDismissed = UserDefaults.standard.bool(forKey: key)
     }
 
     private func rebuildRows() {
@@ -276,71 +546,85 @@ private struct ConversationRowView: View {
     let row: ConversationRowModel
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .center, spacing: 0) {
             OCAvatar(
                 url: row.avatar,
                 size: 48,
-                corner: 12,
+                corner: OCTheme.avatarRadius,
                 name: row.title,
-                isGroup: row.isGroup,
-                vipLevel: row.vipLevel,
-                pretty: row.pretty
+                isGroup: row.isGroup
             )
             VStack(alignment: .leading, spacing: 4) {
                 titleLine
                 previewLine
             }
+            .padding(.leading, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             trailingInfo
+                .padding(.leading, 10)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
     private var titleLine: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 0) {
             Text(row.title)
-                .font(.system(size: 16, weight: .semibold))
+                .font(OCFont.titleMedium)
                 .foregroundColor(row.titleColor)
                 .lineLimit(1)
-            if row.muted {
-                Image(systemName: "bell.slash.fill")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+
+            SwiftUI.Group {
+                if row.groupPretty {
+                    OCGroupPrettyBadge()
+                        .padding(.leading, 3)
+                } else {
+                    if row.vipLevel > 0 {
+                        OCVipBadge(level: row.vipLevel)
+                            .padding(.leading, 4)
+                    }
+                    if row.pretty && !row.orangeId.isEmpty {
+                        OCCompactPrettyBadge(number: row.orangeId)
+                            .padding(.leading, 3)
+                    }
+                }
+                if row.muted {
+                    Image(systemName: "bell.slash.fill")
+                        .font(OCFont.iconSmall)
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.leading, 4)
+                }
             }
-            if row.isPinned {
-                Image(systemName: "pin.fill")
-                    .font(.system(size: 10))
-                    .foregroundColor(OCTheme.primary)
-            }
+            .fixedSize()
             Spacer(minLength: 0)
         }
     }
 
     private var previewLine: some View {
-        Text(row.preview.isEmpty ? "暂无消息" : row.preview)
-            .font(.system(size: 13))
+        Text(row.preview.isEmpty ? " " : row.preview)
+            .font(OCFont.bodyCompact)
             .foregroundColor(OCTheme.secondaryText)
             .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var trailingInfo: some View {
         VStack(alignment: .trailing, spacing: 5) {
             Text(row.time)
-                .font(.system(size: 11))
-                .foregroundColor(OCTheme.tertiaryText)
+                .font(OCFont.captionSmall)
+                .foregroundColor(OCTheme.secondaryText)
                 .lineLimit(1)
-            if row.hasMention {
-                Text("有人@我")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(OCTheme.danger)
-            } else if row.muted && row.unread > 0 {
-                OCDot(size: 8)
-            } else {
-                OCBadge(count: row.unread)
+            if row.unread > 0 {
+                if row.muted {
+                    OCBadgeDot()
+                } else {
+                    OCBadge(count: row.unread)
+                }
             }
         }
-        .frame(minWidth: 34, alignment: .trailing)
     }
 }
 
@@ -357,11 +641,11 @@ private struct ConversationActionSheet: View {
         VStack(spacing: 0) {
             VStack(spacing: 4) {
                 Text(conversation.displayTitle)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(OCFont.titleMedium)
                     .foregroundColor(OCTheme.text)
                     .lineLimit(1)
                 Text(conversation.isGroup ? "群聊会话" : "单聊会话")
-                    .font(.system(size: 12))
+                    .font(OCFont.bodySmall)
                     .foregroundColor(OCTheme.secondaryText)
             }
             .padding(.vertical, 16)
@@ -407,7 +691,8 @@ private struct ConversationActionSheet: View {
                 dismiss()
             } label: {
                 Text("取消")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(OCFont.bodyLarge)
+                    .fontWeight(.medium)
                     .foregroundColor(OCTheme.secondaryText)
                     .frame(maxWidth: .infinity)
                     .frame(height: 48)
@@ -426,11 +711,11 @@ private struct ConversationActionSheet: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
-                    .font(.system(size: 16))
+                    .font(OCFont.iconRegular)
                     .foregroundColor(OCTheme.primary)
                     .frame(width: 24)
                 Text(title)
-                    .font(.system(size: 15))
+                    .font(OCFont.bodyLarge)
                     .foregroundColor(color)
                 Spacer()
             }
@@ -439,6 +724,84 @@ private struct ConversationActionSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 公告详情
+
+private struct AnnouncementDetailSheet: View {
+    let text: String
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("公告")
+                .font(OCFont.navTitle)
+                .foregroundColor(OCTheme.text)
+                .padding(.top, 20)
+            ScrollView {
+                Text(text)
+                    .font(OCFont.bodyMedium)
+                    .foregroundColor(OCTheme.text)
+                    .lineSpacing(OCLineHeight.bodyLarge)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 14)
+            }
+            .frame(maxHeight: 420)
+
+            Button {
+                dismiss()
+            } label: {
+                Text("知道了")
+                    .font(OCFont.bodyLarge)
+                    .foregroundColor(OCTheme.orange)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.bottom, 8)
+        .background(OCTheme.card.ignoresSafeArea())
+    }
+}
+
+// MARK: - 公告关闭记录
+
+private enum HomeAnnouncement {
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-M-d"
+        return formatter
+    }()
+
+    /// 正文 hash + 服务端版本 + 客户端版本 + 日期：任一项变化都重新提醒。
+    static func key(text: String, serverVersion: String) -> String {
+        let day = dayFormatter.string(from: Date())
+        return "oc.home.announcement.\(AppInfo.shortVersion).\(serverVersion).\(day).\(stableHash(text))"
+    }
+
+    /// Swift 的 hashValue 每次启动随机化，不能跨启动记忆；这里用 FNV-1a 稳定哈希。
+    private static func stableHash(_ value: String) -> UInt64 {
+        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+        for byte in value.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x0000_0100_0000_01B3
+        }
+        return hash
+    }
+}
+
+private struct HomeMenuArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }
 

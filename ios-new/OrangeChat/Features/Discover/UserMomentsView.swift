@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 某人的朋友圈列表：分页、点赞、评论、全屏预览；本人可删除自己的动态。
+/// 某人的朋友圈：封面头图 + 头像昵称 + 动态列表，分页、点赞、评论、全屏预览。
+/// 对齐 Android `UserMomentsScreen`：封面 180 高、头像 64、卡片间距 8。
 struct UserMomentsView: View {
     @EnvironmentObject private var app: AppState
 
@@ -8,6 +9,7 @@ struct UserMomentsView: View {
     let name: String
     let avatar: String?
 
+    @State private var user: User?
     @State private var moments: [Moment] = []
     @State private var loading = true
     @State private var loadingMore = false
@@ -34,17 +36,18 @@ struct UserMomentsView: View {
     private var isMine: Bool { userId == app.me?.id }
 
     private var displayName: String {
-        let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? (isMine ? app.me?.displayName ?? "我" : "TA") : value
+        let resolved = user?.displayName ?? name
+        let value = resolved.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? (isMine ? (app.me?.displayName ?? "我") : "TA") : value
     }
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 12) {
-                header
+            LazyVStack(spacing: 0) {
+                hero
                 content
             }
-            .padding(12)
+            .padding(.bottom, 16)
         }
         .background(OCTheme.background)
         .navigationTitle(isMine ? "我的朋友圈" : "\(displayName)的朋友圈")
@@ -81,29 +84,69 @@ struct UserMomentsView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            OCAvatar(
-                url: avatar,
-                size: 58,
-                corner: 16,
-                name: displayName,
-                vipLevel: 0,
-                pretty: false
-            )
-            VStack(alignment: .leading, spacing: 4) {
-                Text(displayName)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                Text(isMine ? "这里是你发布过的动态" : "TA 发布的动态")
-                    .font(.system(size: 12))
-                    .foregroundColor(OCTheme.secondaryText)
+    // MARK: - 头图
+
+    private var hero: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                OCTheme.profileCoverGradient
+                if let cover = user?.momentCover, !cover.isEmpty {
+                    AsyncImage(url: Endpoints.mediaURL(cover)) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Color.clear
+                        }
+                    }
+                }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity)
+            .frame(height: 180)
+            .clipped()
+
+            HStack(spacing: 12) {
+                OCAvatar(
+                    url: user?.avatar ?? avatar,
+                    size: 64,
+                    corner: 32,
+                    name: displayName,
+                    vipLevel: user?.effectiveVipLevel ?? 0,
+                    pretty: user?.isPretty ?? false
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 5) {
+                        Text(displayName)
+                            .font(.system(size: 17, weight: .bold))
+                            .ocNameStyle(
+                                vipLevel: user?.effectiveVipLevel ?? 0,
+                                pretty: user?.isPretty ?? false
+                            )
+                            .lineLimit(1)
+                        if let level = user?.effectiveVipLevel, level > 0 {
+                            OCTag(text: "VIP\(level)")
+                        }
+                    }
+                    Text(signatureText)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Color.clear.frame(height: 8)
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
         }
-        .padding(14)
-        .ocCardStyle()
+        .padding(.bottom, 10)
+    }
+
+    private var signatureText: String {
+        let value = (user?.signature ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? "这个人很懒，什么都没写" : value
     }
 
     @ViewBuilder
@@ -123,37 +166,39 @@ struct UserMomentsView: View {
             .padding(.top, 10)
         } else {
             ForEach(moments) { moment in
-                MomentCardView(
-                    moment: moment,
-                    isMine: moment.user?.id == app.me?.id,
-                    showsAuthorLink: false,
-                    onLike: { toggleLike(moment) },
-                    onComment: { commentTarget = moment },
-                    onDelete: { deleteTarget = moment },
-                    onPreview: { index in
-                        viewer = ImageViewerRequest(urls: moment.images, initialIndex: index)
-                    }
-                )
+                VStack(spacing: 0) {
+                    MomentCardView(
+                        moment: moment,
+                        isMine: moment.user?.id == app.me?.id,
+                        showsAuthorLink: false,
+                        myId: app.me?.id ?? 0,
+                        onReply: { _ in commentTarget = moment },
+                        onDeleteComment: { _ in commentTarget = moment },
+                        onLike: { toggleLike(moment) },
+                        onComment: { commentTarget = moment },
+                        onDelete: { deleteTarget = moment },
+                        onPreview: { index in
+                            viewer = ImageViewerRequest(urls: moment.images, initialIndex: index)
+                        }
+                    )
+                    Color.clear.frame(height: 8)
+                }
                 .onAppear {
                     if moment.id == moments.last?.id {
                         Task { await loadMore() }
                     }
                 }
             }
-
             if hasMore {
                 OCLoadingView(text: loadingMore ? "正在加载更多…" : "上拉加载更多")
                     .onAppear {
                         Task { await loadMore() }
                     }
-            } else {
-                Text("没有更多了")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
-                    .padding(.vertical, 12)
             }
         }
     }
+
+    // MARK: - 数据
 
     private func apply(_ updated: Moment) {
         guard let index = moments.firstIndex(where: { $0.id == updated.id }) else { return }
@@ -166,11 +211,14 @@ struct UserMomentsView: View {
         }
         do {
             let page: MomentsPage = try await APIClient.shared.get(
-                "\(Endpoints.Path.user(userId))/moments",
+                Endpoints.Path.userMoments(userId),
                 query: ["limit": "\(pageSize)"]
             )
             moments = page.moments
             hasMore = page.hasMore && !page.moments.isEmpty
+            if let first = page.moments.first, let author = first.user {
+                user = author
+            }
             errorText = nil
         } catch {
             let text = OCPageError.text(of: error)
@@ -179,7 +227,19 @@ struct UserMomentsView: View {
                 app.showToast(text)
             }
         }
+        if user == nil {
+            await loadUser()
+        }
         loading = false
+    }
+
+    private func loadUser() async {
+        do {
+            let detail: UserDetail = try await APIClient.shared.get(Endpoints.Path.user(userId))
+            user = detail.user
+        } catch {
+            return
+        }
     }
 
     private func loadMore() async {
@@ -187,13 +247,12 @@ struct UserMomentsView: View {
         loadingMore = true
         do {
             let page: MomentsPage = try await APIClient.shared.get(
-                "\(Endpoints.Path.user(userId))/moments",
+                Endpoints.Path.userMoments(userId),
                 query: ["limit": "\(pageSize)", "before": "\(last.id)"]
             )
             let existing = Set(moments.map { $0.id })
-            let fresh = page.moments.filter { !existing.contains($0.id) }
-            moments.append(contentsOf: fresh)
-            hasMore = page.hasMore && !fresh.isEmpty
+            moments.append(contentsOf: page.moments.filter { !existing.contains($0.id) })
+            hasMore = page.hasMore && !page.moments.isEmpty
         } catch {
             app.showToast(OCPageError.text(of: error))
         }
@@ -208,9 +267,9 @@ struct UserMomentsView: View {
         Task {
             do {
                 let result: MomentLikeResponse = try await APIClient.shared.post(
-                    Endpoints.Path.momentLike(original.id)
+                    Endpoints.Path.momentLike(moment.id)
                 )
-                guard let current = moments.firstIndex(where: { $0.id == original.id }) else { return }
+                guard let current = moments.firstIndex(where: { $0.id == moment.id }) else { return }
                 moments[current].liked = result.liked
                 moments[current].likeCount = result.likeCount
             } catch {
@@ -224,9 +283,7 @@ struct UserMomentsView: View {
         deleteTarget = nil
         Task {
             do {
-                let _: EmptyResponse = try await APIClient.shared.delete(
-                    Endpoints.Path.moments + "/\(moment.id)"
-                )
+                let _: EmptyResponse = try await APIClient.shared.delete(Endpoints.Path.moments + "/\(moment.id)")
                 moments.removeAll { $0.id == moment.id }
                 app.showToast("已删除")
             } catch {

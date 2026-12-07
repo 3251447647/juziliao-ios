@@ -3,6 +3,8 @@ import PhotosUI
 import UIKit
 
 /// 发朋友圈：文字 + 最多 9 张图。
+/// 对齐 Android `PublishMomentScreen`：白卡圆角 16、九宫格 3 列间距 6 圆角 10、
+/// 「最多 9 张图片（n/9）」说明、右上角「发表」按钮。
 struct MomentComposerView: View {
     @EnvironmentObject private var app: AppState
     let onFinish: (Moment?) -> Void
@@ -10,8 +12,9 @@ struct MomentComposerView: View {
     @State private var text = ""
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var images: [UIImage] = []
-    @State private var uploading = false
+    @State private var loadingImages = false
     @State private var submitting = false
+    @State private var progress = ""
 
     private let maxImages = 9
     /// 与服务端 moments.js 的 optionalString max: 2000 一致（JS 按 UTF-16 长度计数）。
@@ -19,39 +22,28 @@ struct MomentComposerView: View {
 
     private var textLength: Int { text.utf16.count }
 
+    private var canSubmit: Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty || !images.isEmpty
+    }
+
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        editor
-                        imageGrid
-                        Text("最多 9 张图片（\(images.count)/\(maxImages)）")
-                            .font(.system(size: 11))
-                            .foregroundColor(OCTheme.tertiaryText)
-                        if uploading {
-                            OCLoadingView(text: "正在上传图片…")
-                        }
-                    }
-                    .padding(16)
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    editorCard
+                        .background(OCTheme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                HStack {
-                    Text("\(textLength)/\(maxLength)")
-                        .font(.system(size: 12))
-                        .foregroundColor(OCTheme.tertiaryText)
-                    Spacer(minLength: 8)
-                }
-                .padding(.horizontal, 20)
+                    Text("分享给好友，记录生活的甜。")
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.leading, 4)
+                        .padding(.top, 14)
 
-                OCPrimaryButton(
-                    title: "发布",
-                    loading: submitting,
-                    enabled: !submitting && !uploading && canSubmit,
-                    action: submit
-                )
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
+                    Color.clear.frame(height: 24)
+                }
+                .padding(14)
             }
             .background(OCTheme.background)
             .navigationTitle("发表动态")
@@ -59,7 +51,35 @@ struct MomentComposerView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("取消") { onFinish(nil) }
+                        .font(.system(size: 15))
+                        .foregroundColor(OCTheme.text)
                         .disabled(submitting)
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(action: submit) {
+                        Text(submitting ? "发表中…" : "发表")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(canSubmit && !submitting ? OCTheme.orange : OCTheme.secondaryText)
+                    }
+                    .disabled(!canSubmit || submitting || loadingImages)
+                }
+            }
+            .overlay {
+                if submitting {
+                    ZStack {
+                        OCTheme.scrim
+                        VStack(spacing: 12) {
+                            ProgressView()
+                                .tint(OCTheme.card)
+                            Text(progress.isEmpty ? "发表中…" : progress)
+                                .font(.system(size: 13))
+                                .foregroundColor(OCTheme.card)
+                        }
+                        .padding(24)
+                        .background(OCTheme.scrimBar)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .ignoresSafeArea()
                 }
             }
         }
@@ -68,75 +88,105 @@ struct MomentComposerView: View {
         }
     }
 
-    private var canSubmit: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty
-    }
-
-    private var editor: some View {
-        ZStack(alignment: .topLeading) {
-            if text.isEmpty {
-                Text("这一刻的想法…")
+    private var editorCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("这一刻的想法…")
+                        .font(.system(size: 15))
+                        .foregroundColor(OCTheme.tertiaryText)
+                        .padding(.top, 8)
+                        .padding(.leading, 5)
+                }
+                TextEditor(text: $text)
                     .font(.system(size: 15))
-                    .foregroundColor(OCTheme.tertiaryText)
-                    .padding(.top, 8)
-                    .padding(.leading, 5)
+                    .foregroundColor(OCTheme.text)
+                    .lineSpacing(22 - 15 - 2)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 110)
+                    .onChange(of: text) { value in
+                        text = clampedText(value)
+                    }
             }
-            TextEditor(text: $text)
-                .font(.system(size: 15))
-                .foregroundColor(OCTheme.text)
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: 130)
-                .onChange(of: text) { value in
-                    text = clampedText(value)
-                }
+
+            grid
+                .padding(.top, 16)
+
+            Text("最多 9 张图片（\(images.count)/\(maxImages)）")
+                .font(.system(size: 11))
+                .foregroundColor(OCTheme.secondaryText)
+                .padding(.top, 8)
         }
-        .padding(10)
-        .background(OCTheme.fieldBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(14)
     }
 
-    private var imageGrid: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 3)
-        return LazyVGrid(columns: columns, spacing: 6) {
-            ForEach(Array(images.enumerated()), id: \.offset) { item in
-                ZStack(alignment: .topTrailing) {
-                    Image(uiImage: item.element)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(height: 100)
-                        .frame(maxWidth: .infinity)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    Button {
-                        if item.offset < images.count {
-                            images.remove(at: item.offset)
+    private var grid: some View {
+        GeometryReader { proxy in
+            let side = (proxy.size.width - 12) / 3
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(0..<rowCount, id: \.self) { row in
+                    HStack(spacing: 6) {
+                        ForEach(0..<3, id: \.self) { column in
+                            let index = row * 3 + column
+                            if index < images.count {
+                                imageCell(images[index], index: index)
+                                    .frame(width: side, height: side)
+                            } else if index == images.count && images.count < maxImages {
+                                addCell
+                                    .frame(width: side, height: side)
+                            } else {
+                                Color.clear.frame(width: side, height: side)
+                            }
                         }
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 18))
-                            .foregroundColor(.white)
-                            .shadow(radius: 2)
+                        Spacer(minLength: 0)
                     }
-                    .buttonStyle(.plain)
-                    .padding(4)
                 }
             }
+        }
+        .aspectRatio(3.0 * 3 / (3.0 * CGFloat(rowCount) + 0.5 * CGFloat(rowCount - 1)), contentMode: .fit)
+    }
 
-            if images.count < maxImages {
-                PhotosPicker(
-                    selection: $pickerItems,
-                    maxSelectionCount: maxImages - images.count,
-                    matching: .images
-                ) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(OCTheme.fieldBackground)
-                        Image(systemName: "plus")
-                            .font(.system(size: 22, weight: .light))
-                            .foregroundColor(OCTheme.tertiaryText)
-                    }
-                    .frame(height: 100)
-                }
+    private var rowCount: Int {
+        let cells = images.count + (images.count < maxImages ? 1 : 0)
+        return max(1, (cells + 2) / 3)
+    }
+
+    private func imageCell(_ image: UIImage, index: Int) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+            Button {
+                guard index < images.count else { return }
+                images.remove(at: index)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(OCTheme.card)
+                    .frame(width: 20, height: 20)
+                    .background(OCTheme.scrimStrong)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(4)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var addCell: some View {
+        PhotosPicker(
+            selection: $pickerItems,
+            maxSelectionCount: maxImages - images.count,
+            matching: .images
+        ) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(OCTheme.separator, lineWidth: 1)
+                Image(systemName: "plus")
+                    .font(.system(size: 28, weight: .regular))
+                    .foregroundColor(OCTheme.secondaryText)
             }
         }
     }
@@ -149,7 +199,7 @@ struct MomentComposerView: View {
 
     private func loadPickedImages() {
         guard !pickerItems.isEmpty else { return }
-        uploading = true
+        loadingImages = true
         let items = pickerItems
         pickerItems = []
         Task {
@@ -161,20 +211,22 @@ struct MomentComposerView: View {
                     images.append(normalized)
                 }
             }
-            uploading = false
+            loadingImages = false
         }
     }
 
     private func submit() {
-        guard canSubmit, !submitting, !uploading else { return }
+        guard canSubmit, !submitting, !loadingImages else { return }
         submitting = true
         Task {
             do {
                 var urls: [String] = []
-                for image in images {
+                for (index, image) in images.enumerated() {
+                    progress = "上传中 \(index + 1)/\(images.count)"
                     let url = try await APIClient.shared.uploadImage(image)
                     urls.append(url)
                 }
+                progress = "发表中…"
                 var body: APIClient.JSONBody = [
                     "text": text.trimmingCharacters(in: .whitespacesAndNewlines),
                     "images": urls

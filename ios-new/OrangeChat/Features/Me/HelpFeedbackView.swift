@@ -78,10 +78,11 @@ struct HelpFeedbackView: View {
                 contactCard
                 Text("橘子聊 v\(AppInfo.shortVersion)")
                     .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
-                    .padding(.vertical, 8)
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.top, 10)
+                    .padding(.bottom, 24)
             }
-            .padding(16)
+            .padding(.horizontal, 14)
         }
         .background(OCTheme.background)
         .navigationTitle("帮助与反馈")
@@ -102,7 +103,7 @@ struct HelpFeedbackView: View {
 
     private var faqCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            OCListHeader(title: "常见问题")
+            SettingsSectionTitle(text: "常见问题")
             OCSectionCard {
                 VStack(spacing: 0) {
                     ForEach(Array(faqs.enumerated()), id: \.offset) { index, item in
@@ -145,7 +146,7 @@ struct HelpFeedbackView: View {
 
     private var composerCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            OCListHeader(title: "意见反馈")
+            SettingsSectionTitle(text: "意见反馈")
             OCSectionCard {
                 VStack(alignment: .leading, spacing: 10) {
                     ZStack(alignment: .topLeading) {
@@ -260,21 +261,18 @@ struct HelpFeedbackView: View {
 
     private var feedbackListCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("我的反馈")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText)
-                Spacer()
+            SettingsSectionTitle(text: "我的反馈")
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
                 if feedbackLoading {
                     ProgressView().scaleEffect(0.7)
                 } else if !feedbacks.isEmpty {
                     Text("共 \(feedbacks.count) 条")
-                        .font(.system(size: 11))
+                        .font(.system(size: 11.5))
                         .foregroundColor(OCTheme.tertiaryText)
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
+            .padding(.horizontal, 18)
             .padding(.bottom, 6)
 
             OCSectionCard {
@@ -401,7 +399,7 @@ struct HelpFeedbackView: View {
 
     private var contactCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            OCListHeader(title: "联系我们")
+            SettingsSectionTitle(text: "联系我们")
             OCSectionCard {
                 VStack(spacing: 0) {
                     if customerServiceAvailable {
@@ -441,9 +439,10 @@ struct HelpFeedbackView: View {
             }
             Text("反馈时请附上版本号、机型和问题截图，方便我们尽快定位。")
                 .font(.system(size: 11))
-                .foregroundColor(OCTheme.tertiaryText)
+                .foregroundColor(OCTheme.secondaryText)
                 .padding(.horizontal, 4)
                 .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

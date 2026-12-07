@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 通讯录 / 发现 / 我的 共用的列表行：方形图标 + 标题 + 副标题 / 角标 + 尾部 + 箭头。
+/// 通讯录 / 发现 / 我的 共用的列表行：方形图标 + 标题 + 副标题 + 尾部 + 箭头。
+/// 尺寸对齐 Android：图标块 40dp（圆角 13）、标题 16 SemiBold、副标题 11、箭头 18。
 struct OCIconRow<Trailing: View>: View {
     var icon: String
     var tint: Color = OCTheme.primary
@@ -10,30 +11,31 @@ struct OCIconRow<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(spacing: 12) {
-            OCIconTile(icon: icon, tint: tint)
+        HStack(spacing: 11) {
+            OCIconSquare(icon: icon, tint: tint, size: 40, corner: 13, iconSize: 23, fill: OCTheme.orangeSoft)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(OCTheme.text)
                     .lineLimit(1)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 12))
+                        .font(.system(size: 11))
                         .foregroundColor(OCTheme.secondaryText)
                         .lineLimit(1)
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             trailing()
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(OCTheme.tertiaryText)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 18)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 56)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
     }
 }
@@ -52,22 +54,7 @@ extension OCIconRow where Trailing == EmptyView {
     }
 }
 
-struct OCIconTile: View {
-    let icon: String
-    var tint: Color = OCTheme.primary
-    var size: CGFloat = 36
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-                .fill(tint.opacity(0.12))
-            Image(systemName: icon)
-                .font(.system(size: size * 0.45, weight: .semibold))
-                .foregroundColor(tint)
-        }
-        .frame(width: size, height: size)
-    }
-}
+// MARK: - 通用列表行
 
 /// 好友 / 搜索结果通用行：头像 + 昵称（会员 / 靓号配色）+ 橘子号 + 右侧角标。
 struct OCContactRow: View {
@@ -103,7 +90,7 @@ struct OCContactRow: View {
                 }
             }
             Spacer(minLength: 8)
-            OCBadge(count: badge)
+            OCCountBadge(count: badge)
             if showsChevron {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))

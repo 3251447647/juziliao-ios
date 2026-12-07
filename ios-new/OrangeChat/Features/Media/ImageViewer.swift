@@ -37,7 +37,7 @@ struct ImageViewer: View {
 
     var body: some View {
         ZStack {
-            Color.black
+            OCTheme.viewerCanvas
                 .ignoresSafeArea()
 
             if urls.isEmpty {
@@ -67,7 +67,7 @@ struct ImageViewer: View {
                     .foregroundColor(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 9)
-                    .background(Color.black.opacity(0.72))
+                    .background(OCTheme.scrimBar)
                     .clipShape(Capsule())
                     .padding(.bottom, 32)
                     .transition(.opacity)
@@ -84,7 +84,7 @@ struct ImageViewer: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 38, height: 38)
-                    .background(Color.white.opacity(0.16))
+                    .background(OCTheme.mediaChromeFill)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -93,13 +93,10 @@ struct ImageViewer: View {
             Spacer(minLength: 0)
 
             if urls.count > 1 {
-                Text("\(selection + 1)/\(urls.count)")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.white.opacity(0.9))
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .background(Color.black.opacity(0.45))
-                    .clipShape(Capsule())
+                Text("\(selection + 1) / \(urls.count)")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(OCTheme.card)
+                    .frame(maxWidth: .infinity)
             }
 
             Spacer(minLength: 0)
@@ -107,7 +104,7 @@ struct ImageViewer: View {
             Button(action: saveCurrent) {
                 ZStack {
                     Circle()
-                        .fill(Color.white.opacity(0.16))
+                        .fill(OCTheme.mediaChromeFill)
                         .frame(width: 38, height: 38)
                     if saving {
                         ProgressView()
