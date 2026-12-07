@@ -419,8 +419,7 @@ struct GroupManageView: View {
                             get: { conversation?.isMuted ?? false },
                             set: { value in setMuted(value) }
                         ),
-                        enabled: conversation != nil,
-                        icon: "bell.slash.fill"
+                        enabled: conversation != nil
                     )
                     OCRowDivider(inset: 0)
                     OCManageRow(
