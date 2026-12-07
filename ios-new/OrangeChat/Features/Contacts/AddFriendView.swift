@@ -327,7 +327,7 @@ struct NoticesView: View {
                                     .foregroundColor(OCTheme.text)
                                     .lineLimit(1)
                                 Spacer(minLength: 6)
-                                Text(Formatters.feed(notice.createdAt))
+                                Text(TimeText.feed(notice.createdAt))
                                     .font(.system(size: 11))
                                     .foregroundColor(OCTheme.tertiaryText)
                             }

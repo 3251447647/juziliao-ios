@@ -443,7 +443,7 @@ struct RegisterView: View {
 }
 
 /// 字段下方的小字错误提示，无错误时不占位。
-private struct InlineError: View {
+struct InlineError: View {
     let text: String?
 
     var body: some View {

@@ -244,7 +244,7 @@ struct ForgotPasswordView: View {
         sending = true
         Task {
             do {
-                try await APIClient.shared.post("/auth/email-code", body: ["email": trimmed])
+                let _: EmptyResponse = try await APIClient.shared.post("/auth/email-code", body: ["email": trimmed])
                 countdown = 60
                 app.showToast("验证码已发送，请查收邮箱")
             } catch {

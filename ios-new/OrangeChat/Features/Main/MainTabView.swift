@@ -47,10 +47,6 @@ struct MainTabView: View {
             .tag(3)
         }
         .tint(OCTheme.primary)
-        .onChange(of: app.pendingOpenConversationId) { value in
-            guard value != nil else { return }
-            selection = 0
-        }
     }
 
     /// 系统角标只接受文本；0 时返回 nil 以隐藏。

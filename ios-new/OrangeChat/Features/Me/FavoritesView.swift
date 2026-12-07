@@ -66,13 +66,14 @@ struct FavoritesView: View {
                 get: { pendingDelete != nil },
                 set: { if !$0 { pendingDelete = nil } }
             ),
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { box in
-            Button("移除", role: .destructive) { remove(box.item) }
+            titleVisibility: .visible
+        ) {
+            Button("移除", role: .destructive) {
+                if let box = pendingDelete { remove(box.item) }
+            }
             Button("取消", role: .cancel) {}
-        } title: { _ in
-            Text("取消收藏")
+        } message: {
+            Text("取消收藏后可在收藏列表重新添加。")
         }
     }
 
@@ -85,7 +86,7 @@ struct FavoritesView: View {
                     .foregroundColor(OCTheme.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: 6)
-                Text(Formatters.feed(item.createdAt ?? item.message.createdAt))
+                Text(TimeText.feed(item.createdAt ?? item.message.createdAt))
                     .font(.system(size: 11))
                     .foregroundColor(OCTheme.tertiaryText)
             }
@@ -119,7 +120,7 @@ struct FavoritesView: View {
         case "image":
             favoriteImage(message)
         case "voice":
-            Label("语音 \(Formatters.duration(message.duration ?? 0))", systemImage: "waveform")
+            Label("语音 \(TimeText.duration(message.duration ?? 0))", systemImage: "waveform")
                 .font(.system(size: 13))
                 .foregroundColor(OCTheme.text)
         case "video":

@@ -198,7 +198,7 @@ private struct MomentRow: View {
                 OCTag(text: "VIP\(author.effectiveVipLevel)")
             }
             Spacer(minLength: 6)
-            Text(Formatters.relative(moment.createdAt))
+            Text(TimeText.relative(moment.createdAt))
                 .font(.system(size: 11))
                 .foregroundColor(OCTheme.tertiaryText)
         }
@@ -326,7 +326,7 @@ struct MomentDetailView: View {
                         Text(moment.user?.displayName ?? "好友")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundColor(OCTheme.text)
-                        Text(Formatters.relative(moment.createdAt))
+                        Text(TimeText.relative(moment.createdAt))
                             .font(.system(size: 11))
                             .foregroundColor(OCTheme.secondaryText)
                     }
