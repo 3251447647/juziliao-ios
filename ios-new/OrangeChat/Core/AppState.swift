@@ -45,8 +45,8 @@ final class AppState: ObservableObject {
     private var sessionEpoch = 0
     private var configLoadedAt: Date?
 
-    convenience init(api: APIClient = APIClient.shared, realtime: RealtimeClient = RealtimeClient.shared) {
-        self.init(api: api, realtime: realtime)
+    convenience init() {
+        self.init(api: APIClient.shared, realtime: RealtimeClient.shared)
     }
 
     private init(api: APIClient, realtime: RealtimeClient) {
