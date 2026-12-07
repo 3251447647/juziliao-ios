@@ -13,7 +13,6 @@ struct MainTabView: View {
             .tabItem {
                 Label("首页", systemImage: "bubble.left.and.bubble.right.fill")
             }
-            .badge(badgeText(app.unreadTotal))
             .tag(0)
 
             NavigationStack {
@@ -22,7 +21,6 @@ struct MainTabView: View {
             .tabItem {
                 Label("通讯录", systemImage: "person.2.fill")
             }
-            .badge(badgeText(app.contactsBadge))
             .tag(1)
 
             NavigationStack {
@@ -31,7 +29,6 @@ struct MainTabView: View {
             .tabItem {
                 Label("发现", systemImage: "safari.fill")
             }
-            .badge(badgeText(app.discoverBadge))
             .tag(2)
 
             NavigationStack {
