@@ -167,13 +167,12 @@ struct MainTabView: View {
     }
 }
 
-/// 系统 TabView 角标不支持 SwiftUI 动画：角标出现/数字变化时对系统 badge 做一次 spring 缩放。
+/// 曾经通过遍历系统 TabBar 私有视图做角标动画；私有层级在系统升级后不稳定，
+/// 首帧访问还可能在启动阶段崩溃，这里改成空实现，只保留调用点。
 private struct OCTabBarBadgePulse: UIViewRepresentable {
     let index: Int
     let count: Int
     let reduceMotion: Bool
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -182,56 +181,5 @@ private struct OCTabBarBadgePulse: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {
-        guard context.coordinator.lastCount != count else { return }
-        context.coordinator.lastCount = count
-        guard !reduceMotion, count > 0 else { return }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            guard let tabBar = Self.findTabBar(in: uiView.window) else { return }
-            let buttons = tabBar.subviews
-                .filter { String(describing: type(of: $0)).contains("TabBarButton") }
-                .sorted { $0.frame.minX < $1.frame.minX }
-            guard buttons.indices.contains(index) else { return }
-            guard let badge = Self.findBadge(in: buttons[index]) else { return }
-            badge.layer.removeAllAnimations()
-            badge.transform = CGAffineTransform(scaleX: 0.55, y: 0.55)
-            badge.alpha = 0.2
-            UIView.animate(
-                withDuration: 0.4,
-                delay: 0,
-                usingSpringWithDamping: 0.55,
-                initialSpringVelocity: 0.9,
-                options: [.allowUserInteraction, .beginFromCurrentState],
-                animations: {
-                    badge.transform = .identity
-                    badge.alpha = 1
-                },
-                completion: nil
-            )
-        }
-    }
-
-    private static func findTabBar(in view: UIView?) -> UITabBar? {
-        guard let view else { return nil }
-        if let tabBar = view as? UITabBar { return tabBar }
-        for subview in view.subviews {
-            if let found = findTabBar(in: subview) { return found }
-        }
-        return nil
-    }
-
-    private static func findBadge(in view: UIView) -> UIView? {
-        for subview in view.subviews {
-            if String(describing: type(of: subview)).contains("Badge") {
-                return subview
-            }
-            if let found = findBadge(in: subview) { return found }
-        }
-        return nil
-    }
-
-    final class Coordinator {
-        var lastCount = -1
-    }
+    func updateUIView(_ uiView: UIView, context: Context) {}
 }
