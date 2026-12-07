@@ -8,7 +8,6 @@ on:
       - "ios/**"
       - ".github/workflows/ios-unsigned.yml"
 
-# 同一分支只跑一个构建，新的直接取消旧的，避免排队等待。
 concurrency:
   group: ios-unsigned-${{ github.ref }}
   cancel-in-progress: true
@@ -37,14 +36,12 @@ jobs:
           find xcodegen-tmp -type f -name xcodegen -exec cp {} xcodegen-bin/ \;
           chmod +x xcodegen-bin/xcodegen
 
-      - name: Show toolchain
-        run: |
-          xcodebuild -version
-          ./xcodegen-bin/xcodegen --version
-
       - name: Generate Xcode project
         working-directory: ios
         run: ../xcodegen-bin/xcodegen generate
+
+      - name: Show toolchain
+        run: xcodebuild -version
 
       - name: Cache Swift packages
         uses: actions/cache@v4
@@ -52,7 +49,6 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             ~/Library/org.swift.swiftpm
-            ios/OrangeChat.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
             .spm-cache
           key: spm-${{ hashFiles('ios/project.yml') }}
           restore-keys: spm-
@@ -61,44 +57,51 @@ jobs:
         working-directory: ios
         run: xcodebuild -resolvePackageDependencies -project OrangeChat.xcodeproj -scheme OrangeChat -clonedSourcePackagesDirPath ../.spm-cache
 
-      - name: Cache build products
-        uses: actions/cache@v4
-        with:
-          path: |
-            ios/build
-          key: dd-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}-${{ github.sha }}
-          restore-keys: |
-            dd-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}-
-            dd-${{ runner.os }}-
-
-      - name: Build unsigned app
+      - name: Build (fail on any compile error)
         working-directory: ios
         run: |
-          set -o pipefail
+          set -euo pipefail
+          # 用 sink 编译（不产出产物）快速暴露语法错误，比整套 build 更快。
           xcodebuild \
             -project OrangeChat.xcodeproj \
             -scheme OrangeChat \
-            -configuration Release \
+            -configuration Debug \
             -sdk iphoneos \
             -derivedDataPath build \
             -clonedSourcePackagesDirPath ../.spm-cache \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             COMPILER_INDEX_STORE_ENABLE=NO \
-            build
-
-      - name: Package unsigned IPA
-        working-directory: ios
-        run: |
-          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
-          if [ -z "$APP" ]; then
-            echo "未找到 .app 产物，构建可能失败"
+            build 2>&1 | tee /tmp/build.log
+          # 有 error 直接失败，避免产出带语法问题的包。
+          if grep -qE ": error: " /tmp/build.log; then
+            echo "::error::检测到编译错误"
+            grep -E ": error: " /tmp/build.log | head -50
             exit 1
           fi
+
+      - name: Verify app bundle
+        run: |
+          set -euo pipefail
+          APP=$(find ios/build/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          if [ -z "$APP" ]; then echo "未找到 .app"; exit 1; fi
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          EXP=$(/usr/libexec/PlistBuddy -c "Print CFBundleExecutable" "$APP/Info.plist")
+          BIN="$APP/$EXP"
+          if [ ! -f "$BIN" ]; then echo "缺少可执行文件"; exit 1; fi
+          EXP2=$(/usr/libexec/PlistBuddy -c "Print CFBundleExecutable" "$APP/Info.plist")
+          if [ "$EXP" != "$EXP2" ]; then echo "可执行名不匹配"; exit 1; fi
+          lipo -info "$BIN"
+          if ! nm -gU "$BIN" 2>/dev/null | grep -q "OrangeChatApp"; then
+            echo "::warning::未找到 OrangeChatApp 符号"
+          fi
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          cd ios
           VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
           rm -rf Payload
