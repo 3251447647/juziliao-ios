@@ -41,9 +41,4 @@ struct MainTabView: View {
         }
         .tint(OCTheme.primary)
     }
-
-    /// 系统角标只接受文本；0 时返回空文本以隐藏。
-    private func badgeText(_ count: Int) -> Text {
-        count > 0 ? Text(count > 99 ? "99+" : "\(count)") : Text("")
-    }
 }

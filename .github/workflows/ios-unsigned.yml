@@ -101,7 +101,7 @@ jobs:
       - name: Package unsigned IPA
         run: |
           set -euo pipefail
-          cd ios
+          cd ios-new
           VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
           BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
           rm -rf Payload
