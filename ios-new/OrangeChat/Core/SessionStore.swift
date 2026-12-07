@@ -64,7 +64,7 @@ private enum Keychain {
 ///
 /// 启动约定：init 只做「一次 Keychain 读取 + 一次快照解码」，
 /// 不发起网络请求、不批量访问 Keychain、不抛错；任何一步失败都退化为空会话。
-final class SessionStore {
+final class SessionStore: @unchecked Sendable {
     static let shared = SessionStore()
 
     private let defaults: UserDefaults

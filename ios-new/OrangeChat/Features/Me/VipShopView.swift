@@ -63,13 +63,14 @@ struct VipShopView: View {
                 get: { selected != nil },
                 set: { if !$0 { selected = nil } }
             ),
-            titleVisibility: .visible,
-            presenting: selected
-        ) { level in
-            Button("确认购买") { buy(level) }
+            titleVisibility: .visible
+        ) {
+            Button("确认购买") {
+                if let level = selected { buy(level) }
+            }
             Button("取消", role: .cancel) {}
-        } title: { level in
-            Text("开通\(level.name.isEmpty ? "会员" : level.name)")
+        } message: {
+            Text("确认开通该等级会员？")
         }
         .alert("输入支付密码", isPresented: $showPasswordPrompt) {
             SecureField("6 位支付密码", text: $password)

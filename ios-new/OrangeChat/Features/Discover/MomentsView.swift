@@ -278,7 +278,7 @@ private struct MomentThumb: View {
 
     var body: some View {
         GeometryReader { geo in
-            AsyncImage(url: Endpoints.mediaURL(url)) { phase in
+            AsyncImage(url: Endpoints.mediaURL(url), transaction: Transaction(animation: .easeOut(duration: 0.18))) { phase in
                 if let image = phase.image {
                     image.resizable().scaledToFill()
                 } else if phase.error != nil {

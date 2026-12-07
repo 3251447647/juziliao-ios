@@ -234,7 +234,7 @@ struct RegisterView: View {
 
             Button(action: sendCode) {
                 ZStack {
-                    capsule
+                    Capsule()
                         .fill(canSendCode ? OCTheme.primary.opacity(0.12) : OCTheme.separator)
                     if sendingCode {
                         ProgressView()
@@ -359,7 +359,7 @@ struct RegisterView: View {
         sendingCode = true
         Task {
             do {
-                try await APIClient.shared.post("/auth/email-code", body: ["email": trimmed])
+                let _: EmptyResponse = try await APIClient.shared.post("/auth/email-code", body: ["email": trimmed])
                 countdown = 60
                 app.showToast("验证码已发送，请查收邮箱")
             } catch {

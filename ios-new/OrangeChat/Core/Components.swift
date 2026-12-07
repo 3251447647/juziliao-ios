@@ -553,7 +553,7 @@ extension View {
 
 /// 图片内存缓存 + 下采样：列表滚动时先读缓存命中，避免头像/图片空白一瞬。
 /// 只做内存缓存，不做磁盘缓存，避免和 URLCache 重复占用。
-final class ImagePipeline {
+final class ImagePipeline: @unchecked Sendable {
     static let shared = ImagePipeline()
 
     private let cache = NSCache<NSString, UIImage>()

@@ -195,7 +195,6 @@ final class AppState: ObservableObject {
     }
 
     func register(
-        account: String,
         password: String,
         nickname: String,
         email: String? = nil,
@@ -208,17 +207,11 @@ final class AppState: ObservableObject {
         if let error = Validators.password(password) {
             throw APIClientError.server(code: "INVALID_PASSWORD", message: error, status: 400)
         }
-        let trimmedAccount = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 账号由服务端根据橘子号自动生成（与 Android 一致），注册时不传 account。
         var body: APIClient.JSONBody = [
             "password": password,
             "nickname": nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         ]
-        if !trimmedAccount.isEmpty {
-            if let error = Validators.account(trimmedAccount) {
-                throw APIClientError.server(code: "INVALID_ACCOUNT", message: error, status: 400)
-            }
-            body["account"] = trimmedAccount
-        }
         if let email, !email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["email"] = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         }

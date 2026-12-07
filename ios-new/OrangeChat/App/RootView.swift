@@ -160,7 +160,7 @@ private struct ToastBanner: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(
-                capsule
+                Capsule()
                     .fill(Color.black.opacity(0.78))
             )
     }

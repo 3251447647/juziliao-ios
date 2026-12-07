@@ -5,7 +5,7 @@ import Foundation
 ///
 /// 启动约定：init 只赋值、不碰文件系统；目录在首次使用时解析创建，
 /// Caches 不可写时降级到临时目录，最终降级为「不落盘」，任何失败都不抛出。
-final class CacheStore {
+final class CacheStore: @unchecked Sendable {
     static let shared = CacheStore()
 
     private let fileManager = FileManager.default

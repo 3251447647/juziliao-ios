@@ -207,7 +207,7 @@ struct User: Codable, Hashable, Identifiable {
         _ type: T.Type,
         _ key: CodingKeys
     ) -> T? {
-        (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil
+        (try? c.decodeIfPresent(T.self, forKey: key))
     }
 
     static func string(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
@@ -271,12 +271,12 @@ struct UserBrief: Codable, Hashable, Identifiable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
-        nickname = ((try? c.decodeIfPresent(String.self, forKey: .nickname)) ?? nil) ?? ""
-        avatar = ((try? c.decodeIfPresent(String.self, forKey: .avatar)) ?? nil) ?? ""
-        orangeId = ((try? c.decodeIfPresent(String.self, forKey: .orangeId)) ?? nil) ?? ""
-        vipLevel = ((try? c.decodeIfPresent(Int.self, forKey: .vipLevel)) ?? nil) ?? 0
-        prettyId = ((try? c.decodeIfPresent(Bool.self, forKey: .prettyId)) ?? nil) ?? false
-        online = ((try? c.decodeIfPresent(Bool.self, forKey: .online)) ?? nil) ?? false
+        nickname = (try? c.decodeIfPresent(String.self, forKey: .nickname)) ?? ""
+        avatar = (try? c.decodeIfPresent(String.self, forKey: .avatar)) ?? ""
+        orangeId = (try? c.decodeIfPresent(String.self, forKey: .orangeId)) ?? ""
+        vipLevel = (try? c.decodeIfPresent(Int.self, forKey: .vipLevel)) ?? 0
+        prettyId = (try? c.decodeIfPresent(Bool.self, forKey: .prettyId)) ?? false
+        online = (try? c.decodeIfPresent(Bool.self, forKey: .online)) ?? false
     }
 
     var displayName: String {
@@ -301,7 +301,7 @@ struct UserPayload: Decodable {
         }
         if let container = try? decoder.container(keyedBy: JSONKey.self),
            let key = JSONKey(stringValue: "user"),
-           let wrapped = (try? container.decodeIfPresent(User.self, forKey: key)) ?? nil {
+           let wrapped = (try? container.decodeIfPresent(User.self, forKey: key)) {
             user = wrapped
             return
         }
@@ -325,12 +325,12 @@ struct UserDetail: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        user = try c.decode(User.self, forKey: .user)
-        isFriend = (try? c.decodeIfPresent(Bool.self, forKey: .isFriend)) ?? nil
-        requestPending = (try? c.decodeIfPresent(Bool.self, forKey: .requestPending)) ?? nil
-        friendAddMode = (try? c.decodeIfPresent(String.self, forKey: .friendAddMode)) ?? nil
-        friendQuestion = (try? c.decodeIfPresent(String.self, forKey: .friendQuestion)) ?? nil
-        friendRequestsBlocked = (try? c.decodeIfPresent(Bool.self, forKey: .friendRequestsBlocked)) ?? nil
+        user = ((try? c.decodeIfPresent(User.self, forKey: .user))) ?? User()
+        isFriend = (try? c.decodeIfPresent(Bool.self, forKey: .isFriend))
+        requestPending = (try? c.decodeIfPresent(Bool.self, forKey: .requestPending))
+        friendAddMode = (try? c.decodeIfPresent(String.self, forKey: .friendAddMode))
+        friendQuestion = (try? c.decodeIfPresent(String.self, forKey: .friendQuestion))
+        friendRequestsBlocked = (try? c.decodeIfPresent(Bool.self, forKey: .friendRequestsBlocked))
     }
 }
 
@@ -341,7 +341,7 @@ struct UserListResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        users = ((try? c.decodeIfPresent([User].self, forKey: .users)) ?? nil) ?? []
+        users = (try? c.decodeIfPresent([User].self, forKey: .users)) ?? []
     }
 }
 
@@ -355,7 +355,7 @@ struct AuthResponse: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         token = try c.decode(String.self, forKey: .token)
-        user = ((try? c.decodeIfPresent(User.self, forKey: .user)) ?? nil) ?? User()
+        user = (try? c.decodeIfPresent(User.self, forKey: .user)) ?? User()
     }
 }
 
@@ -369,13 +369,22 @@ struct EmailCodeResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        sent = ((try? c.decodeIfPresent(Bool.self, forKey: .sent)) ?? nil) ?? true
-        ttlSeconds = (try? c.decodeIfPresent(Int.self, forKey: .ttlSeconds)) ?? nil
+        sent = (try? c.decodeIfPresent(Bool.self, forKey: .sent)) ?? true
+        ttlSeconds = (try? c.decodeIfPresent(Int.self, forKey: .ttlSeconds))
     }
 }
 
 struct UploadResponse: Decodable {
-    var url: String
+    var url: String = ""
+
+    private enum CodingKeys: String, CodingKey { case url }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        url = ((try? c.decodeIfPresent(String.self, forKey: .url))) ?? ""
+    }
 }
 
 // MARK: - 消息
@@ -423,8 +432,8 @@ struct MediaSize: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        width = ((try? c.decodeIfPresent(Int.self, forKey: .width)) ?? nil) ?? 0
-        height = ((try? c.decodeIfPresent(Int.self, forKey: .height)) ?? nil) ?? 0
+        width = (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 0
+        height = (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 0
     }
 
     var aspectRatio: Double {
@@ -635,7 +644,7 @@ struct Message: Codable, Hashable, Identifiable {
         _ type: T.Type,
         _ key: CodingKeys
     ) -> T? {
-        (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil
+        (try? c.decodeIfPresent(T.self, forKey: key))
     }
 
     static func string(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
@@ -673,13 +682,22 @@ struct MessagePage: Decodable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        messages = ((try? c.decodeIfPresent([Message].self, forKey: .messages)) ?? nil) ?? []
-        hasMore = ((try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? nil) ?? false
+        messages = (try? c.decodeIfPresent([Message].self, forKey: .messages)) ?? []
+        hasMore = (try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? false
     }
 }
 
 struct MessageResponse: Decodable {
-    var message: Message
+    var message: Message = Message()
+
+    private enum CodingKeys: String, CodingKey { case message }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        message = ((try? c.decodeIfPresent(Message.self, forKey: .message))) ?? Message()
+    }
 }
 
 /// 置顶消息列表：GET /conversations/:id/pins。
@@ -690,14 +708,14 @@ struct PinListResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        messages = ((try? c.decodeIfPresent([Message].self, forKey: .messages)) ?? nil) ?? []
+        messages = (try? c.decodeIfPresent([Message].self, forKey: .messages)) ?? []
     }
 }
 
 /// 收藏：{id, message, conversationTitle, conversationType, createdAt}。
 struct FavoriteItem: Codable, Hashable, Identifiable {
     var favoriteId: Int?
-    var message: Message
+    var message: Message = Message()
     var conversationTitle: String?
     var conversationType: String?
     var createdAt: Int64?
@@ -711,11 +729,11 @@ struct FavoriteItem: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        favoriteId = (try? c.decodeIfPresent(Int.self, forKey: .favoriteId)) ?? nil
-        message = try c.decode(Message.self, forKey: .message)
-        conversationTitle = (try? c.decodeIfPresent(String.self, forKey: .conversationTitle)) ?? nil
-        conversationType = (try? c.decodeIfPresent(String.self, forKey: .conversationType)) ?? nil
-        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil
+        favoriteId = (try? c.decodeIfPresent(Int.self, forKey: .favoriteId))
+        message = ((try? c.decodeIfPresent(Message.self, forKey: .message))) ?? Message()
+        conversationTitle = (try? c.decodeIfPresent(String.self, forKey: .conversationTitle))
+        conversationType = (try? c.decodeIfPresent(String.self, forKey: .conversationType))
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt))
     }
 }
 
@@ -727,8 +745,8 @@ struct FavoritesResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        favorites = ((try? c.decodeIfPresent([FavoriteItem].self, forKey: .favorites)) ?? nil) ?? []
-        hasMore = ((try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? nil) ?? false
+        favorites = (try? c.decodeIfPresent([FavoriteItem].self, forKey: .favorites)) ?? []
+        hasMore = (try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? false
     }
 }
 
@@ -749,11 +767,11 @@ struct MessageSearchHit: Decodable, Hashable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         message = try c.decode(Message.self, forKey: .message)
         if let nested = try? c.nestedContainer(keyedBy: ConversationKeys.self, forKey: .conversation) {
-            conversationId = ((try? nested.decodeIfPresent(Int.self, forKey: .id)) ?? nil)
+            conversationId = ((try? nested.decodeIfPresent(Int.self, forKey: .id)))
                 ?? message.conversationId ?? 0
-            conversationType = ((try? nested.decodeIfPresent(String.self, forKey: .type)) ?? nil) ?? ""
-            conversationTitle = ((try? nested.decodeIfPresent(String.self, forKey: .title)) ?? nil) ?? ""
-            conversationAvatar = (try? nested.decodeIfPresent(String.self, forKey: .avatar)) ?? nil
+            conversationType = ((try? nested.decodeIfPresent(String.self, forKey: .type))) ?? ""
+            conversationTitle = ((try? nested.decodeIfPresent(String.self, forKey: .title))) ?? ""
+            conversationAvatar = (try? nested.decodeIfPresent(String.self, forKey: .avatar))
         } else {
             conversationId = message.conversationId ?? 0
             conversationType = ""
@@ -771,8 +789,8 @@ struct MessageSearchPage: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        results = ((try? c.decodeIfPresent([MessageSearchHit].self, forKey: .results)) ?? nil) ?? []
-        hasMore = ((try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? nil) ?? false
+        results = (try? c.decodeIfPresent([MessageSearchHit].self, forKey: .results)) ?? []
+        hasMore = (try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? false
     }
 }
 
@@ -851,15 +869,15 @@ struct LastMessage: Codable, Hashable {
     init(from decoder: Decoder) throws {
         type = ""
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        type = ((try? c.decodeIfPresent(String.self, forKey: .type)) ?? nil) ?? ""
-        content = (try? c.decodeIfPresent(String.self, forKey: .content)) ?? nil
-        senderId = (try? c.decodeIfPresent(Int.self, forKey: .senderId)) ?? nil
-        senderName = (try? c.decodeIfPresent(String.self, forKey: .senderName)) ?? nil
-        senderVipLevel = (try? c.decodeIfPresent(Int.self, forKey: .senderVipLevel)) ?? nil
-        senderPretty = (try? c.decodeIfPresent(Bool.self, forKey: .senderPretty)) ?? nil
-        recalled = (try? c.decodeIfPresent(Bool.self, forKey: .recalled)) ?? nil
-        recalledBy = (try? c.decodeIfPresent(Int.self, forKey: .recalledBy)) ?? nil
-        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil
+        type = (try? c.decodeIfPresent(String.self, forKey: .type)) ?? ""
+        content = (try? c.decodeIfPresent(String.self, forKey: .content))
+        senderId = (try? c.decodeIfPresent(Int.self, forKey: .senderId))
+        senderName = (try? c.decodeIfPresent(String.self, forKey: .senderName))
+        senderVipLevel = (try? c.decodeIfPresent(Int.self, forKey: .senderVipLevel))
+        senderPretty = (try? c.decodeIfPresent(Bool.self, forKey: .senderPretty))
+        recalled = (try? c.decodeIfPresent(Bool.self, forKey: .recalled))
+        recalledBy = (try? c.decodeIfPresent(Int.self, forKey: .recalledBy))
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt))
     }
 }
 
@@ -885,14 +903,14 @@ struct ActiveMeeting: Codable, Hashable, Identifiable {
     init(from decoder: Decoder) throws {
         id = 0
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = ((try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil) ?? 0
-        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? nil
-        conversationId = (try? c.decodeIfPresent(Int.self, forKey: .conversationId)) ?? nil
-        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil
-        starterId = (try? c.decodeIfPresent(Int.self, forKey: .starterId)) ?? nil
-        starterName = (try? c.decodeIfPresent(String.self, forKey: .starterName)) ?? nil
-        startedAt = (try? c.decodeIfPresent(Int64.self, forKey: .startedAt)) ?? nil
-        room = (try? c.decodeIfPresent(String.self, forKey: .room)) ?? nil
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        kind = (try? c.decodeIfPresent(String.self, forKey: .kind))
+        conversationId = (try? c.decodeIfPresent(Int.self, forKey: .conversationId))
+        title = (try? c.decodeIfPresent(String.self, forKey: .title))
+        starterId = (try? c.decodeIfPresent(Int.self, forKey: .starterId))
+        starterName = (try? c.decodeIfPresent(String.self, forKey: .starterName))
+        startedAt = (try? c.decodeIfPresent(Int64.self, forKey: .startedAt))
+        room = (try? c.decodeIfPresent(String.self, forKey: .room))
     }
 }
 
@@ -1101,7 +1119,7 @@ struct Conversation: Codable, Hashable, Identifiable {
         _ type: T.Type,
         _ key: CodingKeys
     ) -> T? {
-        (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil
+        (try? c.decodeIfPresent(T.self, forKey: key))
     }
 
     static func string(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
@@ -1136,13 +1154,22 @@ struct ConversationListResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        conversations = ((try? c.decodeIfPresent([Conversation].self, forKey: .conversations)) ?? nil) ?? []
-        hasMore = ((try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? nil) ?? false
+        conversations = (try? c.decodeIfPresent([Conversation].self, forKey: .conversations)) ?? []
+        hasMore = (try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? false
     }
 }
 
 struct ConversationResponse: Decodable {
-    var conversation: Conversation
+    var conversation: Conversation = Conversation()
+
+    private enum CodingKeys: String, CodingKey { case conversation }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        conversation = ((try? c.decodeIfPresent(Conversation.self, forKey: .conversation))) ?? Conversation()
+    }
 }
 
 // MARK: - 好友
@@ -1159,9 +1186,9 @@ struct Friend: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        user = ((try? c.decodeIfPresent(User.self, forKey: .user)) ?? nil) ?? User()
-        remark = (try? c.decodeIfPresent(String.self, forKey: .remark)) ?? nil
-        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil
+        user = (try? c.decodeIfPresent(User.self, forKey: .user)) ?? User()
+        remark = (try? c.decodeIfPresent(String.self, forKey: .remark))
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1186,19 +1213,21 @@ struct FriendListResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        friends = ((try? c.decodeIfPresent([Friend].self, forKey: .friends)) ?? nil) ?? []
+        friends = (try? c.decodeIfPresent([Friend].self, forKey: .friends)) ?? []
     }
 }
 
 /// 好友申请：{id, fromUser, toUser, message, status, createdAt, handledAt}。
 struct FriendRequest: Codable, Hashable, Identifiable {
-    var id: Int
+    var id: Int = 0
     var fromUser: User?
     var toUser: User?
     var message: String?
-    var status: String
+    var status: String = ""
     var createdAt: Int64?
     var handledAt: Int64?
+
+    init() {}
 
     var isPending: Bool { status == "pending" }
 
@@ -1209,12 +1238,12 @@ struct FriendRequest: Codable, Hashable, Identifiable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
-        fromUser = (try? c.decodeIfPresent(User.self, forKey: .fromUser)) ?? nil
-        toUser = (try? c.decodeIfPresent(User.self, forKey: .toUser)) ?? nil
-        message = (try? c.decodeIfPresent(String.self, forKey: .message)) ?? nil
-        status = ((try? c.decodeIfPresent(String.self, forKey: .status)) ?? nil) ?? ""
-        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil
-        handledAt = (try? c.decodeIfPresent(Int64.self, forKey: .handledAt)) ?? nil
+        fromUser = (try? c.decodeIfPresent(User.self, forKey: .fromUser))
+        toUser = (try? c.decodeIfPresent(User.self, forKey: .toUser))
+        message = (try? c.decodeIfPresent(String.self, forKey: .message))
+        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? ""
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt))
+        handledAt = (try? c.decodeIfPresent(Int64.self, forKey: .handledAt))
     }
 }
 
@@ -1226,13 +1255,22 @@ struct FriendRequestsResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        incoming = ((try? c.decodeIfPresent([FriendRequest].self, forKey: .incoming)) ?? nil) ?? []
-        outgoing = ((try? c.decodeIfPresent([FriendRequest].self, forKey: .outgoing)) ?? nil) ?? []
+        incoming = (try? c.decodeIfPresent([FriendRequest].self, forKey: .incoming)) ?? []
+        outgoing = (try? c.decodeIfPresent([FriendRequest].self, forKey: .outgoing)) ?? []
     }
 }
 
 struct FriendRequestResponse: Decodable {
-    var request: FriendRequest
+    var request: FriendRequest = FriendRequest()
+
+    private enum CodingKeys: String, CodingKey { case request }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        request = ((try? c.decodeIfPresent(FriendRequest.self, forKey: .request))) ?? FriendRequest()
+    }
 }
 
 struct FriendDeleteResponse: Decodable {
@@ -1338,8 +1376,8 @@ struct Group: Codable, Hashable, Identifiable {
         id = 0
         name = ""
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil ?? 0
-        name = ((try? c.decodeIfPresent(String.self, forKey: .name)) ?? nil) ?? ""
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
         avatar = Self.string(c, .avatar)
         ownerId = Self.int(c, .ownerId)
         notice = Self.string(c, .notice)
@@ -1409,7 +1447,7 @@ struct Group: Codable, Hashable, Identifiable {
         _ type: T.Type,
         _ key: CodingKeys
     ) -> T? {
-        (try? c.decodeIfPresent(T.self, forKey: key)) ?? nil
+        (try? c.decodeIfPresent(T.self, forKey: key))
     }
 
     static func string(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> String? {
@@ -1453,12 +1491,12 @@ struct GroupMember: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        user = (try? c.decodeIfPresent(User.self, forKey: .user)) ?? nil ?? User()
-        role = (try? c.decodeIfPresent(String.self, forKey: .role)) ?? nil
-        isAdmin = (try? c.decodeIfPresent(Bool.self, forKey: .isAdmin)) ?? nil
-        joinedAt = (try? c.decodeIfPresent(Int64.self, forKey: .joinedAt)) ?? nil
-        mutedUntil = (try? c.decodeIfPresent(Int64.self, forKey: .mutedUntil)) ?? nil
-        groupNickname = (try? c.decodeIfPresent(String.self, forKey: .groupNickname)) ?? nil
+        user = (try? c.decodeIfPresent(User.self, forKey: .user)) ?? User()
+        role = (try? c.decodeIfPresent(String.self, forKey: .role))
+        isAdmin = (try? c.decodeIfPresent(Bool.self, forKey: .isAdmin))
+        joinedAt = (try? c.decodeIfPresent(Int64.self, forKey: .joinedAt))
+        mutedUntil = (try? c.decodeIfPresent(Int64.self, forKey: .mutedUntil))
+        groupNickname = (try? c.decodeIfPresent(String.self, forKey: .groupNickname))
     }
 
     var displayName: String {
@@ -1495,13 +1533,13 @@ struct GroupDetailResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        group = ((try? c.decodeIfPresent(Group.self, forKey: .group)) ?? nil) ?? Group()
-        members = ((try? c.decodeIfPresent([GroupMember].self, forKey: .members)) ?? nil) ?? []
-        memberDetails = ((try? c.decodeIfPresent([GroupMember].self, forKey: .memberDetails)) ?? nil) ?? []
-        membersHidden = ((try? c.decodeIfPresent(Bool.self, forKey: .membersHidden)) ?? nil) ?? false
-        memberStats = (try? c.decodeIfPresent(GroupMemberStats.self, forKey: .memberStats)) ?? nil
-        myRole = (try? c.decodeIfPresent(String.self, forKey: .myRole)) ?? nil
-        upgradeInfo = (try? c.decodeIfPresent(GroupUpgradeInfo.self, forKey: .upgradeInfo)) ?? nil
+        group = (try? c.decodeIfPresent(Group.self, forKey: .group)) ?? Group()
+        members = (try? c.decodeIfPresent([GroupMember].self, forKey: .members)) ?? []
+        memberDetails = (try? c.decodeIfPresent([GroupMember].self, forKey: .memberDetails)) ?? []
+        membersHidden = (try? c.decodeIfPresent(Bool.self, forKey: .membersHidden)) ?? false
+        memberStats = (try? c.decodeIfPresent(GroupMemberStats.self, forKey: .memberStats))
+        myRole = (try? c.decodeIfPresent(String.self, forKey: .myRole))
+        upgradeInfo = (try? c.decodeIfPresent(GroupUpgradeInfo.self, forKey: .upgradeInfo))
     }
 
     var memberList: [GroupMember] { members.isEmpty ? memberDetails : members }
@@ -1527,11 +1565,11 @@ struct GroupMemberStats: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        activeCount = ((try? c.decodeIfPresent(Int.self, forKey: .activeCount)) ?? nil) ?? 0
-        female = ((try? c.decodeIfPresent(Int.self, forKey: .female)) ?? nil) ?? 0
-        male = ((try? c.decodeIfPresent(Int.self, forKey: .male)) ?? nil) ?? 0
-        unknown = ((try? c.decodeIfPresent(Int.self, forKey: .unknown)) ?? nil) ?? 0
-        regions = ((try? c.decodeIfPresent([GroupRegionCount].self, forKey: .regions)) ?? nil) ?? []
+        activeCount = (try? c.decodeIfPresent(Int.self, forKey: .activeCount)) ?? 0
+        female = (try? c.decodeIfPresent(Int.self, forKey: .female)) ?? 0
+        male = (try? c.decodeIfPresent(Int.self, forKey: .male)) ?? 0
+        unknown = (try? c.decodeIfPresent(Int.self, forKey: .unknown)) ?? 0
+        regions = (try? c.decodeIfPresent([GroupRegionCount].self, forKey: .regions)) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1554,8 +1592,8 @@ struct GroupRegionCount: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        name = ((try? c.decodeIfPresent(String.self, forKey: .name)) ?? nil) ?? ""
-        count = ((try? c.decodeIfPresent(Int.self, forKey: .count)) ?? nil) ?? 0
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1573,8 +1611,8 @@ struct GroupMembersResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        group = ((try? c.decodeIfPresent(Group.self, forKey: .group)) ?? nil) ?? Group()
-        members = ((try? c.decodeIfPresent([GroupMember].self, forKey: .members)) ?? nil) ?? []
+        group = (try? c.decodeIfPresent(Group.self, forKey: .group)) ?? Group()
+        members = (try? c.decodeIfPresent([GroupMember].self, forKey: .members)) ?? []
     }
 }
 
@@ -1617,18 +1655,18 @@ struct GroupSummary: Codable, Hashable, Identifiable {
         id = 0
         name = ""
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = ((try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil) ?? 0
-        name = ((try? c.decodeIfPresent(String.self, forKey: .name)) ?? nil) ?? ""
-        avatar = (try? c.decodeIfPresent(String.self, forKey: .avatar)) ?? nil
-        groupNo = (try? c.decodeIfPresent(String.self, forKey: .groupNo)) ?? nil
-        groupType = (try? c.decodeIfPresent(String.self, forKey: .groupType)) ?? nil
-        memberLimit = (try? c.decodeIfPresent(Int.self, forKey: .memberLimit)) ?? nil
-        prettyId = (try? c.decodeIfPresent(String.self, forKey: .prettyId)) ?? nil
-        isPretty = (try? c.decodeIfPresent(Bool.self, forKey: .isPretty)) ?? nil
-        memberCount = (try? c.decodeIfPresent(Int.self, forKey: .memberCount)) ?? nil
-        vipLevel = (try? c.decodeIfPresent(Int.self, forKey: .vipLevel)) ?? nil
-        isMember = (try? c.decodeIfPresent(Bool.self, forKey: .isMember)) ?? nil
-        requestPending = (try? c.decodeIfPresent(Bool.self, forKey: .requestPending)) ?? nil
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        avatar = (try? c.decodeIfPresent(String.self, forKey: .avatar))
+        groupNo = (try? c.decodeIfPresent(String.self, forKey: .groupNo))
+        groupType = (try? c.decodeIfPresent(String.self, forKey: .groupType))
+        memberLimit = (try? c.decodeIfPresent(Int.self, forKey: .memberLimit))
+        prettyId = (try? c.decodeIfPresent(String.self, forKey: .prettyId))
+        isPretty = (try? c.decodeIfPresent(Bool.self, forKey: .isPretty))
+        memberCount = (try? c.decodeIfPresent(Int.self, forKey: .memberCount))
+        vipLevel = (try? c.decodeIfPresent(Int.self, forKey: .vipLevel))
+        isMember = (try? c.decodeIfPresent(Bool.self, forKey: .isMember))
+        requestPending = (try? c.decodeIfPresent(Bool.self, forKey: .requestPending))
     }
 }
 
@@ -1639,13 +1677,23 @@ struct GroupListResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        groups = ((try? c.decodeIfPresent([GroupSummary].self, forKey: .groups)) ?? nil) ?? []
+        groups = (try? c.decodeIfPresent([GroupSummary].self, forKey: .groups)) ?? []
     }
 }
 
 struct GroupCreateResponse: Decodable {
-    var group: Group
+    var group: Group = Group()
     var conversation: Conversation?
+
+    private enum CodingKeys: String, CodingKey { case group, conversation }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        group = ((try? c.decodeIfPresent(Group.self, forKey: .group))) ?? Group()
+        conversation = (try? c.decodeIfPresent(Conversation.self, forKey: .conversation))
+    }
 }
 
 // MARK: - 通知
@@ -1679,16 +1727,16 @@ struct Notice: Codable, Hashable, Identifiable {
         title = ""
         body = ""
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = ((try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil) ?? 0
-        type = ((try? c.decodeIfPresent(String.self, forKey: .type)) ?? nil) ?? ""
-        title = ((try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil) ?? ""
-        body = ((try? c.decodeIfPresent(String.self, forKey: .body)) ?? nil) ?? ""
-        refId = (try? c.decodeIfPresent(Int.self, forKey: .refId)) ?? nil
-        actorId = (try? c.decodeIfPresent(Int.self, forKey: .actorId)) ?? nil
-        action = (try? c.decodeIfPresent(String.self, forKey: .action)) ?? nil
-        actor = (try? c.decodeIfPresent(User.self, forKey: .actor)) ?? nil
-        read = (try? c.decodeIfPresent(Bool.self, forKey: .read)) ?? nil
-        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        type = (try? c.decodeIfPresent(String.self, forKey: .type)) ?? ""
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        body = (try? c.decodeIfPresent(String.self, forKey: .body)) ?? ""
+        refId = (try? c.decodeIfPresent(Int.self, forKey: .refId))
+        actorId = (try? c.decodeIfPresent(Int.self, forKey: .actorId))
+        action = (try? c.decodeIfPresent(String.self, forKey: .action))
+        actor = (try? c.decodeIfPresent(User.self, forKey: .actor))
+        read = (try? c.decodeIfPresent(Bool.self, forKey: .read))
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1714,14 +1762,16 @@ struct NoticeListResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        notices = ((try? c.decodeIfPresent([Notice].self, forKey: .notices)) ?? nil) ?? []
-        hasMore = ((try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? nil) ?? false
+        notices = (try? c.decodeIfPresent([Notice].self, forKey: .notices)) ?? []
+        hasMore = (try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? false
     }
 }
 
 // MARK: - 朋友圈
 
 struct MomentComment: Codable, Hashable, Identifiable {
+    init() {}
+
     var id: Int = 0
     var user: User?
     var text: String = ""
@@ -1734,11 +1784,11 @@ struct MomentComment: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = ((try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil) ?? 0
-        user = (try? c.decodeIfPresent(User.self, forKey: .user)) ?? nil
-        text = ((try? c.decodeIfPresent(String.self, forKey: .text)) ?? nil) ?? ""
-        replyToUser = (try? c.decodeIfPresent(User.self, forKey: .replyToUser)) ?? nil
-        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        user = (try? c.decodeIfPresent(User.self, forKey: .user))
+        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? ""
+        replyToUser = (try? c.decodeIfPresent(User.self, forKey: .replyToUser))
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1753,6 +1803,8 @@ struct MomentComment: Codable, Hashable, Identifiable {
 
 /// serializeMoment：{id, user, text, images, likeCount, liked, comments, createdAt}。
 struct Moment: Codable, Hashable, Identifiable {
+    init() {}
+
     var id: Int = 0
     var user: User?
     var text: String?
@@ -1768,14 +1820,14 @@ struct Moment: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = ((try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil) ?? 0
-        user = (try? c.decodeIfPresent(User.self, forKey: .user)) ?? nil
-        text = (try? c.decodeIfPresent(String.self, forKey: .text)) ?? nil
-        images = ((try? c.decodeIfPresent([String].self, forKey: .images)) ?? nil) ?? []
-        likeCount = ((try? c.decodeIfPresent(Int.self, forKey: .likeCount)) ?? nil) ?? 0
-        liked = ((try? c.decodeIfPresent(Bool.self, forKey: .liked)) ?? nil) ?? false
-        comments = ((try? c.decodeIfPresent([MomentComment].self, forKey: .comments)) ?? nil) ?? []
-        createdAt = ((try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil) ?? 0
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        user = (try? c.decodeIfPresent(User.self, forKey: .user))
+        text = (try? c.decodeIfPresent(String.self, forKey: .text))
+        images = (try? c.decodeIfPresent([String].self, forKey: .images)) ?? []
+        likeCount = (try? c.decodeIfPresent(Int.self, forKey: .likeCount)) ?? 0
+        liked = (try? c.decodeIfPresent(Bool.self, forKey: .liked)) ?? false
+        comments = (try? c.decodeIfPresent([MomentComment].self, forKey: .comments)) ?? []
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1803,22 +1855,50 @@ struct MomentsPage: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        moments = ((try? c.decodeIfPresent([Moment].self, forKey: .moments)) ?? nil) ?? []
-        hasMore = ((try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? nil) ?? false
+        moments = (try? c.decodeIfPresent([Moment].self, forKey: .moments)) ?? []
+        hasMore = (try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? false
     }
 }
 
 struct MomentResponse: Decodable {
-    var moment: Moment
+    var moment: Moment = Moment()
+
+    private enum CodingKeys: String, CodingKey { case moment }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        moment = ((try? c.decodeIfPresent(Moment.self, forKey: .moment))) ?? Moment()
+    }
 }
 
 struct MomentLikeResponse: Decodable {
     var liked: Bool = false
     var likeCount: Int = 0
+
+    private enum CodingKeys: String, CodingKey { case liked, likeCount }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        liked = ((try? c.decodeIfPresent(Bool.self, forKey: .liked))) ?? false
+        likeCount = ((try? c.decodeIfPresent(Int.self, forKey: .likeCount))) ?? 0
+    }
 }
 
 struct MomentCommentResponse: Decodable {
-    var comment: MomentComment
+    var comment: MomentComment = MomentComment()
+
+    private enum CodingKeys: String, CodingKey { case comment }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        comment = ((try? c.decodeIfPresent(MomentComment.self, forKey: .comment))) ?? MomentComment()
+    }
 }
 
 // MARK: - 表情
@@ -1838,12 +1918,12 @@ struct Sticker: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = ((try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil) ?? 0
-        url = ((try? c.decodeIfPresent(String.self, forKey: .url)) ?? nil) ?? ""
-        width = ((try? c.decodeIfPresent(Int.self, forKey: .width)) ?? nil) ?? 0
-        height = ((try? c.decodeIfPresent(Int.self, forKey: .height)) ?? nil) ?? 0
-        sizeBytes = ((try? c.decodeIfPresent(Int64.self, forKey: .sizeBytes)) ?? nil) ?? 0
-        createdAt = ((try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil) ?? 0
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? ""
+        width = (try? c.decodeIfPresent(Int.self, forKey: .width)) ?? 0
+        height = (try? c.decodeIfPresent(Int.self, forKey: .height)) ?? 0
+        sizeBytes = (try? c.decodeIfPresent(Int64.self, forKey: .sizeBytes)) ?? 0
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1864,7 +1944,7 @@ struct StickerListResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        stickers = ((try? c.decodeIfPresent([Sticker].self, forKey: .stickers)) ?? nil) ?? []
+        stickers = (try? c.decodeIfPresent([Sticker].self, forKey: .stickers)) ?? []
     }
 }
 
@@ -1883,8 +1963,8 @@ struct Wallet: Decodable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        coins = ((try? c.decodeIfPresent(Int.self, forKey: .coins)) ?? nil) ?? 0
-        transactions = ((try? c.decodeIfPresent([WalletTransaction].self, forKey: .transactions)) ?? nil) ?? []
+        coins = (try? c.decodeIfPresent(Int.self, forKey: .coins)) ?? 0
+        transactions = (try? c.decodeIfPresent([WalletTransaction].self, forKey: .transactions)) ?? []
     }
 }
 
@@ -1902,11 +1982,11 @@ struct WalletTransaction: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = ((try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil) ?? 0
-        amount = ((try? c.decodeIfPresent(Int.self, forKey: .amount)) ?? nil) ?? 0
-        type = ((try? c.decodeIfPresent(String.self, forKey: .type)) ?? nil) ?? ""
-        title = ((try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil) ?? ""
-        createdAt = ((try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? nil) ?? 0
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        amount = (try? c.decodeIfPresent(Int.self, forKey: .amount)) ?? 0
+        type = (try? c.decodeIfPresent(String.self, forKey: .type)) ?? ""
+        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+        createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt)) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1944,14 +2024,14 @@ struct VipLevel: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        level = ((try? c.decodeIfPresent(Int.self, forKey: .level)) ?? nil) ?? 0
-        name = ((try? c.decodeIfPresent(String.self, forKey: .name)) ?? nil) ?? ""
-        priceCoins = ((try? c.decodeIfPresent(Int.self, forKey: .priceCoins)) ?? nil) ?? 0
-        durationDays = ((try? c.decodeIfPresent(Int.self, forKey: .durationDays)) ?? nil) ?? 0
-        benefits = ((try? c.decodeIfPresent([String].self, forKey: .benefits)) ?? nil) ?? []
-        description = (try? c.decodeIfPresent(String.self, forKey: .description)) ?? nil
-        enabled = ((try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? nil) ?? true
-        sortOrder = ((try? c.decodeIfPresent(Int.self, forKey: .sortOrder)) ?? nil) ?? 0
+        level = (try? c.decodeIfPresent(Int.self, forKey: .level)) ?? 0
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        priceCoins = (try? c.decodeIfPresent(Int.self, forKey: .priceCoins)) ?? 0
+        durationDays = (try? c.decodeIfPresent(Int.self, forKey: .durationDays)) ?? 0
+        benefits = (try? c.decodeIfPresent([String].self, forKey: .benefits)) ?? []
+        description = (try? c.decodeIfPresent(String.self, forKey: .description))
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        sortOrder = (try? c.decodeIfPresent(Int.self, forKey: .sortOrder)) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1990,16 +2070,16 @@ struct MembershipLimit: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        level = ((try? c.decodeIfPresent(Int.self, forKey: .level)) ?? nil) ?? 0
-        name = ((try? c.decodeIfPresent(String.self, forKey: .name)) ?? nil) ?? ""
-        friendLimit = ((try? c.decodeIfPresent(Int.self, forKey: .friendLimit)) ?? nil) ?? 0
-        normalGroupCount = ((try? c.decodeIfPresent(Int.self, forKey: .normalGroupCount)) ?? nil) ?? 0
-        normalGroupMemberLimit = ((try? c.decodeIfPresent(Int.self, forKey: .normalGroupMemberLimit)) ?? nil) ?? 0
-        superGroupCount = ((try? c.decodeIfPresent(Int.self, forKey: .superGroupCount)) ?? nil) ?? 0
-        superGroupMemberLimit = ((try? c.decodeIfPresent(Int.self, forKey: .superGroupMemberLimit)) ?? nil) ?? 0
-        supremeGroupCount = ((try? c.decodeIfPresent(Int.self, forKey: .supremeGroupCount)) ?? nil) ?? 0
-        supremeGroupMemberLimit = ((try? c.decodeIfPresent(Int.self, forKey: .supremeGroupMemberLimit)) ?? nil) ?? 0
-        updatedAt = ((try? c.decodeIfPresent(Int64.self, forKey: .updatedAt)) ?? nil) ?? 0
+        level = (try? c.decodeIfPresent(Int.self, forKey: .level)) ?? 0
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        friendLimit = (try? c.decodeIfPresent(Int.self, forKey: .friendLimit)) ?? 0
+        normalGroupCount = (try? c.decodeIfPresent(Int.self, forKey: .normalGroupCount)) ?? 0
+        normalGroupMemberLimit = (try? c.decodeIfPresent(Int.self, forKey: .normalGroupMemberLimit)) ?? 0
+        superGroupCount = (try? c.decodeIfPresent(Int.self, forKey: .superGroupCount)) ?? 0
+        superGroupMemberLimit = (try? c.decodeIfPresent(Int.self, forKey: .superGroupMemberLimit)) ?? 0
+        supremeGroupCount = (try? c.decodeIfPresent(Int.self, forKey: .supremeGroupCount)) ?? 0
+        supremeGroupMemberLimit = (try? c.decodeIfPresent(Int.self, forKey: .supremeGroupMemberLimit)) ?? 0
+        updatedAt = (try? c.decodeIfPresent(Int64.self, forKey: .updatedAt)) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2053,15 +2133,15 @@ struct PrettyIdOffer: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        number = (try? c.decodeIfPresent(String.self, forKey: .number)) ?? nil
-        orangeId = (try? c.decodeIfPresent(String.self, forKey: .orangeId)) ?? nil
-        priceCoins = ((try? c.decodeIfPresent(Int.self, forKey: .priceCoins)) ?? nil) ?? 0
-        label = (try? c.decodeIfPresent(String.self, forKey: .label)) ?? nil
-        title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil
-        categoryId = (try? c.decodeIfPresent(Int.self, forKey: .categoryId)) ?? nil
-        categoryName = (try? c.decodeIfPresent(String.self, forKey: .categoryName)) ?? nil
-        targetType = (try? c.decodeIfPresent(String.self, forKey: .targetType)) ?? nil
-        status = (try? c.decodeIfPresent(String.self, forKey: .status)) ?? nil
+        number = (try? c.decodeIfPresent(String.self, forKey: .number))
+        orangeId = (try? c.decodeIfPresent(String.self, forKey: .orangeId))
+        priceCoins = (try? c.decodeIfPresent(Int.self, forKey: .priceCoins)) ?? 0
+        label = (try? c.decodeIfPresent(String.self, forKey: .label))
+        title = (try? c.decodeIfPresent(String.self, forKey: .title))
+        categoryId = (try? c.decodeIfPresent(Int.self, forKey: .categoryId))
+        categoryName = (try? c.decodeIfPresent(String.self, forKey: .categoryName))
+        targetType = (try? c.decodeIfPresent(String.self, forKey: .targetType))
+        status = (try? c.decodeIfPresent(String.self, forKey: .status))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2088,10 +2168,10 @@ struct PrettyCategory: Codable, Hashable, Identifiable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        id = ((try? c.decodeIfPresent(Int.self, forKey: .id)) ?? nil) ?? 0
-        name = ((try? c.decodeIfPresent(String.self, forKey: .name)) ?? nil) ?? ""
-        sortOrder = ((try? c.decodeIfPresent(Int.self, forKey: .sortOrder)) ?? nil) ?? 0
-        count = ((try? c.decodeIfPresent(Int.self, forKey: .count)) ?? nil) ?? 0
+        id = (try? c.decodeIfPresent(Int.self, forKey: .id)) ?? 0
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        sortOrder = (try? c.decodeIfPresent(Int.self, forKey: .sortOrder)) ?? 0
+        count = (try? c.decodeIfPresent(Int.self, forKey: .count)) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2160,25 +2240,25 @@ struct PublicConfig: Decodable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        appName = ((try? c.decodeIfPresent(String.self, forKey: .appName)) ?? nil) ?? ""
-        version = ((try? c.decodeIfPresent(String.self, forKey: .version)) ?? nil) ?? ""
-        announcement = ((try? c.decodeIfPresent(String.self, forKey: .announcement)) ?? nil) ?? ""
-        downloadUrl = ((try? c.decodeIfPresent(String.self, forKey: .downloadUrl)) ?? nil) ?? ""
-        emailVerificationEnabled = ((try? c.decodeIfPresent(Bool.self, forKey: .emailVerificationEnabled)) ?? nil) ?? false
-        emailVerificationAvailable = ((try? c.decodeIfPresent(Bool.self, forKey: .emailVerificationAvailable)) ?? nil) ?? false
-        signupBonusCoins = ((try? c.decodeIfPresent(Int.self, forKey: .signupBonusCoins)) ?? nil) ?? 0
-        checkinRewardCoins = ((try? c.decodeIfPresent(Int.self, forKey: .checkinRewardCoins)) ?? nil) ?? 0
-        vipLevels = ((try? c.decodeIfPresent([VipLevel].self, forKey: .vipLevels)) ?? nil) ?? []
-        prettyIds = ((try? c.decodeIfPresent([PrettyIdOffer].self, forKey: .prettyIds)) ?? nil) ?? []
-        prettyCategories = ((try? c.decodeIfPresent([PrettyCategory].self, forKey: .prettyCategories)) ?? nil) ?? []
-        membershipLimits = ((try? c.decodeIfPresent([MembershipLimit].self, forKey: .membershipLimits)) ?? nil) ?? []
-        groupShareMaxCount = ((try? c.decodeIfPresent(Int.self, forKey: .groupShareMaxCount)) ?? nil) ?? 0
-        customerServiceEnabled = ((try? c.decodeIfPresent(Bool.self, forKey: .customerServiceEnabled)) ?? nil) ?? false
-        walletRechargeEnabled = ((try? c.decodeIfPresent(Bool.self, forKey: .walletRechargeEnabled)) ?? nil) ?? false
-        walletWithdrawEnabled = ((try? c.decodeIfPresent(Bool.self, forKey: .walletWithdrawEnabled)) ?? nil) ?? false
-        minWithdrawAmount = ((try? c.decodeIfPresent(Int.self, forKey: .minWithdrawAmount)) ?? nil) ?? 0
-        recharge = (try? c.decodeIfPresent(RechargeOptions.self, forKey: .recharge)) ?? nil
-        sfu = (try? c.decodeIfPresent(SFUConfig.self, forKey: .sfu)) ?? nil
+        appName = (try? c.decodeIfPresent(String.self, forKey: .appName)) ?? ""
+        version = (try? c.decodeIfPresent(String.self, forKey: .version)) ?? ""
+        announcement = (try? c.decodeIfPresent(String.self, forKey: .announcement)) ?? ""
+        downloadUrl = (try? c.decodeIfPresent(String.self, forKey: .downloadUrl)) ?? ""
+        emailVerificationEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .emailVerificationEnabled)) ?? false
+        emailVerificationAvailable = (try? c.decodeIfPresent(Bool.self, forKey: .emailVerificationAvailable)) ?? false
+        signupBonusCoins = (try? c.decodeIfPresent(Int.self, forKey: .signupBonusCoins)) ?? 0
+        checkinRewardCoins = (try? c.decodeIfPresent(Int.self, forKey: .checkinRewardCoins)) ?? 0
+        vipLevels = (try? c.decodeIfPresent([VipLevel].self, forKey: .vipLevels)) ?? []
+        prettyIds = (try? c.decodeIfPresent([PrettyIdOffer].self, forKey: .prettyIds)) ?? []
+        prettyCategories = (try? c.decodeIfPresent([PrettyCategory].self, forKey: .prettyCategories)) ?? []
+        membershipLimits = (try? c.decodeIfPresent([MembershipLimit].self, forKey: .membershipLimits)) ?? []
+        groupShareMaxCount = (try? c.decodeIfPresent(Int.self, forKey: .groupShareMaxCount)) ?? 0
+        customerServiceEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .customerServiceEnabled)) ?? false
+        walletRechargeEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .walletRechargeEnabled)) ?? false
+        walletWithdrawEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .walletWithdrawEnabled)) ?? false
+        minWithdrawAmount = (try? c.decodeIfPresent(Int.self, forKey: .minWithdrawAmount)) ?? 0
+        recharge = (try? c.decodeIfPresent(RechargeOptions.self, forKey: .recharge))
+        sfu = (try? c.decodeIfPresent(SFUConfig.self, forKey: .sfu))
     }
 }
 
@@ -2198,13 +2278,13 @@ struct RechargeOptions: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        enabled = ((try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? nil) ?? false
-        coinRate = ((try? c.decodeIfPresent(Double.self, forKey: .coinRate)) ?? nil) ?? 0
-        minFen = ((try? c.decodeIfPresent(Int.self, forKey: .minFen)) ?? nil) ?? 0
-        maxFen = ((try? c.decodeIfPresent(Int.self, forKey: .maxFen)) ?? nil) ?? 0
-        channels = ((try? c.decodeIfPresent(RechargeChannels.self, forKey: .channels)) ?? nil) ?? RechargeChannels()
-        usdtAddress = ((try? c.decodeIfPresent(String.self, forKey: .usdtAddress)) ?? nil) ?? ""
-        usdtRate = ((try? c.decodeIfPresent(Double.self, forKey: .usdtRate)) ?? nil) ?? 0
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+        coinRate = (try? c.decodeIfPresent(Double.self, forKey: .coinRate)) ?? 0
+        minFen = (try? c.decodeIfPresent(Int.self, forKey: .minFen)) ?? 0
+        maxFen = (try? c.decodeIfPresent(Int.self, forKey: .maxFen)) ?? 0
+        channels = (try? c.decodeIfPresent(RechargeChannels.self, forKey: .channels)) ?? RechargeChannels()
+        usdtAddress = (try? c.decodeIfPresent(String.self, forKey: .usdtAddress)) ?? ""
+        usdtRate = (try? c.decodeIfPresent(Double.self, forKey: .usdtRate)) ?? 0
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2230,9 +2310,9 @@ struct RechargeChannels: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        alipay = ((try? c.decodeIfPresent(Bool.self, forKey: .alipay)) ?? nil) ?? false
-        wechat = ((try? c.decodeIfPresent(Bool.self, forKey: .wechat)) ?? nil) ?? false
-        usdt = ((try? c.decodeIfPresent(Bool.self, forKey: .usdt)) ?? nil) ?? false
+        alipay = (try? c.decodeIfPresent(Bool.self, forKey: .alipay)) ?? false
+        wechat = (try? c.decodeIfPresent(Bool.self, forKey: .wechat)) ?? false
+        usdt = (try? c.decodeIfPresent(Bool.self, forKey: .usdt)) ?? false
     }
 
     func encode(to encoder: Encoder) throws {
@@ -2254,8 +2334,8 @@ struct SFUConfig: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        enabled = ((try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? nil) ?? false
-        url = ((try? c.decodeIfPresent(String.self, forKey: .url)) ?? nil) ?? ""
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+        url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? ""
     }
 
     func encode(to encoder: Encoder) throws {

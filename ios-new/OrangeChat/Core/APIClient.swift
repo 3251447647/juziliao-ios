@@ -72,10 +72,10 @@ private struct ServerErrorBody: Decodable {
 ///
 /// 线程约定：对外方法都是 async，回调发生在各自启动的 async 上下文中；
 /// UI 侧持有本类的 `AppState` 是 `@MainActor`，因此所有状态回写都在主线程。
-final class APIClient {
+final class APIClient: @unchecked Sendable {
     static let shared = APIClient()
 
-    private enum RefreshOutcome {
+    private enum RefreshOutcome: Sendable {
         case success(String)
         case rejected
         case failed
@@ -85,8 +85,6 @@ final class APIClient {
     typealias JSONBody = [String: Any]
 
     private let session: URLSession
-    private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
 
     /// 刷新单飞：按「旧 token」复用同一个刷新任务。
     private let refreshLock = NSLock()
@@ -231,7 +229,7 @@ final class APIClient {
         if let data = body as? Data { return data }
         if let object = body as? AnyEncodable {
             do {
-                return try encoder.encode(object)
+                return try JSONEncoder().encode(object)
             } catch {
                 throw APIClientError.decoding("请求参数编码失败")
             }
@@ -293,7 +291,7 @@ final class APIClient {
         }
         if data.isEmpty, let empty = EmptyResponse() as? T { return empty }
         do {
-            return try decoder.decode(T.self, from: data)
+            return try JSONDecoder().decode(T.self, from: data)
         } catch {
             throw APIClientError.decoding("数据解析失败：\(path)")
         }

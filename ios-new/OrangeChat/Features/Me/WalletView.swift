@@ -167,7 +167,7 @@ struct WalletView: View {
                     .font(.system(size: 14))
                     .foregroundColor(OCTheme.text)
                     .lineLimit(1)
-                Text(Formatters.messageSeparator(item.createdAt))
+                Text(TimeText.messageSeparator(item.createdAt))
                     .font(.system(size: 11))
                     .foregroundColor(OCTheme.tertiaryText)
             }
