@@ -12,7 +12,7 @@ struct OrangeChatApp: App {
     @AppStorage("privacyAgreedV1") private var privacyAgreed = false
 
     init() {
-        CrashReporter.install()
+
         Endpoints.configureURLCache()
         LocalNotifier.shared.configure()
         Self.configureAppearance()
@@ -24,7 +24,6 @@ struct OrangeChatApp: App {
                 .environmentObject(app)
                 .preferredColorScheme(ThemeMode.resolve(themeModeRaw).colorScheme)
                 .task {
-                    Task { CrashReporter.uploadPendingIfNeeded() }
                     await app.bootstrap()
                 }
                 .overlay {

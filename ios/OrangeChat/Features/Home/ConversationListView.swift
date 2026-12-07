@@ -138,7 +138,6 @@ struct ConversationListView: View {
         .navigationDestination(isPresented: $showChat) {
             if let conversation = openedConversation {
                 ChatView(conversation: conversation)
-                    .onAppear { CrashReporter.mark("navDest.appear id=\(conversation.id)") }
             } else {
                 Color.clear
             }
@@ -403,7 +402,6 @@ struct ConversationListView: View {
             // 长按弹菜单后，可能仍会有一次点击回调；用菜单状态与时间窗双重拦住，避免误进聊天。
             guard longPressedConversation == nil,
                   Date().timeIntervalSince(lastLongPressAt) > 0.6 else { return }
-            CrashReporter.mark("tapConversation id=\(conversation.id) type=\(conversation.type)")
             openedConversation = conversation
             showChat = true
         } label: {

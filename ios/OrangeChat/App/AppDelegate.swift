@@ -30,7 +30,6 @@ enum OrientationLock {
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func applicationDidEnterBackground(_ application: UIApplication) {
-        CrashReporter.markCleanExit()
     }
 
     func application(

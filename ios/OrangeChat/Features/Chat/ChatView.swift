@@ -247,7 +247,6 @@ struct ChatView: View {
     @FocusState private var inputFocused: Bool
 
     init(conversation: Conversation) {
-        CrashReporter.mark("ChatView.init id=\(conversation.id)")
         self.conversation = conversation
         _lastReadSent = State(initialValue: ChatReadReceiptStore.value(for: conversation.id))
     }
@@ -642,9 +641,7 @@ struct ChatView: View {
     }
 
     var body: some View {
-        // 旧版聊天页结构在部分系统版本上会在首次布局时卡死主线程（已被系统强杀）。
-        // 这里直接渲染结构极简的 ChatScreen，保留原入口与调用方不变。
-        ChatScreen(conversation: conversation)
+        chatSheets
     }
 
     private var chatBase: some View {
@@ -859,7 +856,6 @@ struct ChatView: View {
                 }
             }
             .onAppear {
-                CrashReporter.mark("ChatView.onAppear id=\(conversation.id)")
                 app.currentChatId = conversation.id
                 if !app.conversations.isEmpty,
                    !app.conversations.contains(where: { $0.id == conversation.id }) {
@@ -1312,7 +1308,7 @@ struct ChatView: View {
                     scrollToBottom(proxy, animated: true)
                 }
                 .task {
-                    CrashReporter.mark("messageList task")
+
                     rebuildMentionDirectory()
                     await initialLoad(proxy: proxy)
                 }
@@ -3604,7 +3600,7 @@ struct ChatView: View {
     // MARK: - 加载
 
     private func initialLoad(proxy: ScrollViewProxy) async {
-        CrashReporter.mark("initialLoad start")
+
         app.currentChatId = conversation.id
         loadCache()
         // 冷启动先按本地缓存补一次已读，避免刷新失败时已读回执丢失。
