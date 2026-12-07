@@ -132,3 +132,12 @@ final class CacheStore: @unchecked Sendable {
         return String(cleaned.prefix(120))
     }
 }
+
+/// 缓存键：按用户隔离，避免切号后读到上一个账号的数据。
+enum CacheKey {
+    static func conversations(userId: Int) -> String { "user-\(userId)-conversations" }
+    static func friends(userId: Int) -> String { "user-\(userId)-friends" }
+    static func notices(userId: Int) -> String { "user-\(userId)-notices" }
+    static func requests(userId: Int) -> String { "user-\(userId)-requests" }
+    static func messages(conversationId: Int) -> String { "conversation-\(conversationId)-messages" }
+}

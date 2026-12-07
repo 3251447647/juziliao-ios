@@ -627,7 +627,7 @@ private struct ChatMessageRow: View {
     private var imageContent: some View {
         if ChatMedia.isSticker(message) {
             stickerContent
-        } else if let url = ChatMedia.imageURL(message) {
+        } else if let url = ChatMedia.imageURL(for: message) {
             Button {
                 onImageTap(url)
             } label: {
@@ -669,7 +669,7 @@ private struct ChatMessageRow: View {
 
     @ViewBuilder
     private var stickerContent: some View {
-        if let url = ChatMedia.imageURL(message) {
+        if let url = ChatMedia.imageURL(for: message) {
             AsyncImage(url: url) { phase in
                 if case .success(let image) = phase {
                     image
