@@ -30,6 +30,7 @@ private enum Keychain {
         return addStatus == errSecSuccess
     }
 
+    /// 读取失败（-34018 缺授权、锁屏、数据损坏）一律返回 nil，由调用方当成「无本地会话」。
     static func get(_ key: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -41,7 +42,8 @@ private enum Keychain {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess, let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        guard let value = String(data: data, encoding: .utf8), !value.isEmpty else { return nil }
+        return value
     }
 
     static func delete(_ key: String) {
@@ -56,6 +58,9 @@ private enum Keychain {
 
 /// 本机多账号会话：账号列表常驻，token 按 userId 存在 Keychain；
 /// 当前 token / 用户快照保持原有接口，兼容既有调用点。
+///
+/// 启动安全约定：init 只做「读本地快照 + 一次 Keychain 读取」，
+/// 任何一步失败都退化成空会话，不发起网络请求、不批量扫 Keychain、不抛错。
 final class SessionStore {
     static let shared = SessionStore()
 
@@ -66,82 +71,78 @@ final class SessionStore {
     private let activeUserIdKey = "oc.session.activeUserId"
     private let accountTokenPrefix = "token-"
     private let userCachePrefix = "oc.session.user-"
-    /// 并发刷新与切号会同时读写会话状态，所有变异操作串行化。
+    /// token 读取来自其它线程，写入由会话操作驱动；统一读写加锁，避免读到半更新的值。
     private let lock = NSRecursiveLock()
 
-    private(set) var token: String?
-    private(set) var cachedUser: User?
-    private(set) var accounts: [AccountSession]
-    private(set) var activeUserId: Int
+    private var storedToken: String?
+    private var storedUser: User?
+    private var storedAccounts: [AccountSession]
+    private var storedActiveUserId: Int
+
+    var token: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedToken
+    }
+
+    var cachedUser: User? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedUser
+    }
+
+    var accounts: [AccountSession] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedAccounts
+    }
+
+    var activeUserId: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedActiveUserId
+    }
 
     private init() {
-        accounts = []
-        activeUserId = defaults.integer(forKey: activeUserIdKey)
-        if let data = defaults.data(forKey: accountsKey),
-           let stored = try? JSONDecoder().decode([AccountSession].self, from: data) {
-            accounts = stored.compactMap { account in
-                guard account.userId > 0 else { return nil }
-                var hydrated = account
-                let storedToken = account.token.isEmpty
-                    ? Keychain.get(accountTokenPrefix + "\(account.userId)")
-                    : account.token
-                hydrated.token = storedToken ?? ""
-                return hydrated
-            }
-            accounts.sort { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
+        storedToken = nil
+        storedUser = nil
+        storedAccounts = []
+        storedActiveUserId = defaults.integer(forKey: activeUserIdKey)
+        if storedActiveUserId < 0 {
+            storedActiveUserId = 0
         }
+        // Keychain 只在 init 里读一次当前 token；账号列表隐私只用 UserDefaults 快照，
+        // 各账号 token 由 switchTo 按需读取，避免冷启动批量访问 Keychain。
+        storedToken = Keychain.get(tokenKey)
+        storedUser = Self.decodeUser(UserDefaults.standard, key: userKey)
+        storedAccounts = Self.decodeAccounts(UserDefaults.standard, key: accountsKey)
+    }
 
-        token = Keychain.get(tokenKey)
-        if let data = defaults.data(forKey: userKey) {
-            cachedUser = try? JSONDecoder().decode(User.self, from: data)
+    // MARK: - 本地快照解析（任何失败都回退空值）
+
+    private static func decodeUser(_ defaults: UserDefaults, key: String) -> User? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        do {
+            let user = try JSONDecoder().decode(User.self, from: data)
+            return user.id > 0 ? user : nil
+        } catch {
+            // 旧版本字段变更后解码失败：丢掉坏快照，回到登录流程而不是崩在启动路径。
+            defaults.removeObject(forKey: key)
+            return nil
         }
-        if activeUserId == 0, let user = cachedUser {
-            activeUserId = user.id
-            defaults.set(user.id, forKey: activeUserIdKey)
-        }
-        // 冷启动时全局 token 可能因 Keychain 写入失败/系统锁屏而缺失：
-        // 用当前账号自己的 token 兜底恢复，避免无端回到登录页。
-        if token?.isEmpty != false,
-           activeUserId > 0,
-           let restored = Keychain.get(accountTokenPrefix + "\(activeUserId)"),
-           !restored.isEmpty {
-            token = restored
-            Keychain.set(restored, for: tokenKey)
-        }
-        if cachedUser == nil, activeUserId > 0 {
-            cachedUser = loadCachedUser(userId: activeUserId)
-        }
-        if cachedUser == nil,
-           activeUserId > 0,
-           let account = accounts.first(where: { $0.userId == activeUserId }) {
-            cachedUser = User(
-                id: account.userId,
-                account: account.account,
-                nickname: account.nickname ?? "",
-                avatar: account.avatar
-            )
-        }
-        // 上次切号若在写入中途退出，优先用当前账号在 Keychain 的 token 修正全局 token。
-        if activeUserId > 0,
-           let currentToken = token,
-           let account = accounts.first(where: { $0.userId == activeUserId }),
-           !account.token.isEmpty,
-           currentToken != account.token {
-            token = account.token
-            Keychain.set(account.token, for: tokenKey)
-        }
-        // 老版本只有单账号 token/用户快照：升级后自动补进账号列表。
-        if let user = cachedUser,
-           let activeToken = token,
-           !activeToken.isEmpty {
-            if !accounts.contains(where: { $0.userId == user.id }) {
-                upsertAccount(user: user, token: activeToken)
-            } else if let index = accounts.firstIndex(where: { $0.userId == user.id }),
-                      accounts[index].token.isEmpty {
-                accounts[index].token = activeToken
-                Keychain.set(activeToken, for: accountTokenPrefix + "\(user.id)")
-                persistAccounts()
-            }
+    }
+
+    private static func decodeAccounts(_ defaults: UserDefaults, key: String) -> [AccountSession] {
+        guard let data = defaults.data(forKey: key) else { return [] }
+        do {
+            let stored = try JSONDecoder().decode([AccountSession].self, from: data)
+            // UserDefaults 里 token 永远是空串占位，这里不做 Keychain 补全。
+            return stored
+                .filter { $0.userId > 0 }
+                .sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
+        } catch {
+            defaults.removeObject(forKey: key)
+            return []
         }
     }
 
@@ -155,13 +156,13 @@ final class SessionStore {
         upsertAccount(user: user, token: token)
 
         // 旧会话的刷新/事件迟到了：只更新该账号自己的快照，不接管当前登录态。
-        let canActivate = activeUserId == 0 || activeUserId == user.id || self.token == nil
+        let canActivate = storedActiveUserId == 0 || storedActiveUserId == user.id || storedToken == nil
         guard canActivate else {
             update(user: user)
             return
         }
-        self.token = token
-        activeUserId = user.id
+        storedToken = token
+        storedActiveUserId = user.id
         Keychain.set(token, for: tokenKey)
         defaults.set(user.id, forKey: activeUserIdKey)
         update(user: user)
@@ -172,11 +173,12 @@ final class SessionStore {
     func update(user: User) {
         lock.lock()
         defer { lock.unlock() }
+        guard user.id > 0 else { return }
         if let data = try? JSONEncoder().encode(user) {
             defaults.set(data, forKey: userCachePrefix + "\(user.id)")
         }
-        if user.id == activeUserId {
-            cachedUser = user
+        if user.id == storedActiveUserId {
+            storedUser = user
             if let data = try? JSONEncoder().encode(user) {
                 defaults.set(data, forKey: userKey)
             }
@@ -188,14 +190,15 @@ final class SessionStore {
     func isCurrent(token: String?) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        return self.token == token
+        return storedToken == token
     }
 
     /// 账号切换/退出前保存当前账号快照，避免丢失最新昵称与 token。
     func saveCurrentAccount() {
         lock.lock()
         defer { lock.unlock() }
-        guard let user = cachedUser, user.id > 0, let activeToken = token, !activeToken.isEmpty else { return }
+        guard let user = storedUser, user.id > 0,
+              let activeToken = storedToken, !activeToken.isEmpty else { return }
         upsertAccount(user: user, token: activeToken)
     }
 
@@ -203,9 +206,9 @@ final class SessionStore {
     func clear() {
         lock.lock()
         defer { lock.unlock() }
-        token = nil
-        cachedUser = nil
-        activeUserId = 0
+        storedToken = nil
+        storedUser = nil
+        storedActiveUserId = 0
         Keychain.delete(tokenKey)
         defaults.removeObject(forKey: userKey)
         defaults.removeObject(forKey: activeUserIdKey)
@@ -216,20 +219,20 @@ final class SessionStore {
     func switchTo(userId: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard userId > 0, let account = accounts.first(where: { $0.userId == userId }) else {
+        guard userId > 0, let account = storedAccounts.first(where: { $0.userId == userId }) else {
             return false
         }
         // Keychain 是 token 的唯一事实来源；账号列表里的 token 只作内存镜像。
         let keychainToken = Keychain.get(accountTokenPrefix + "\(userId)") ?? ""
-        let storedToken = !keychainToken.isEmpty ? keychainToken : account.token
-        guard !storedToken.isEmpty else { return false }
-        syncAccountToken(userId: userId, token: storedToken)
-        if cachedUser?.id == userId, token == storedToken { return true }
+        let storedTokenForAccount = !keychainToken.isEmpty ? keychainToken : account.token
+        guard !storedTokenForAccount.isEmpty else { return false }
+        syncAccountToken(userId: userId, token: storedTokenForAccount)
+        if storedUser?.id == userId, storedToken == storedTokenForAccount { return true }
 
         saveCurrentAccount()
-        token = storedToken
-        activeUserId = userId
-        Keychain.set(storedToken, for: tokenKey)
+        storedToken = storedTokenForAccount
+        storedActiveUserId = userId
+        Keychain.set(storedTokenForAccount, for: tokenKey)
         defaults.set(userId, forKey: activeUserIdKey)
 
         let restored = loadCachedUser(userId: userId) ?? User(
@@ -238,7 +241,7 @@ final class SessionStore {
             nickname: account.nickname ?? "",
             avatar: account.avatar
         )
-        cachedUser = restored
+        storedUser = restored
         if let data = try? JSONEncoder().encode(restored) {
             defaults.set(data, forKey: userKey)
             defaults.set(data, forKey: userCachePrefix + "\(userId)")
@@ -252,11 +255,11 @@ final class SessionStore {
         defer { lock.unlock() }
         guard !token.isEmpty else { return }
         var changed = false
-        for index in accounts.indices {
-            let key = accountTokenPrefix + "\(accounts[index].userId)"
+        for index in storedAccounts.indices {
+            let key = accountTokenPrefix + "\(storedAccounts[index].userId)"
             guard Keychain.get(key) == token else { continue }
             Keychain.delete(key)
-            accounts[index].token = ""
+            storedAccounts[index].token = ""
             changed = true
         }
         if changed {
@@ -268,9 +271,9 @@ final class SessionStore {
     func removeAccount(userId: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard userId > 0, userId != activeUserId else { return false }
-        guard accounts.contains(where: { $0.userId == userId }) else { return false }
-        accounts.removeAll(where: { $0.userId == userId })
+        guard userId > 0, userId != storedActiveUserId else { return false }
+        guard storedAccounts.contains(where: { $0.userId == userId }) else { return false }
+        storedAccounts.removeAll(where: { $0.userId == userId })
         Keychain.delete(accountTokenPrefix + "\(userId)")
         defaults.removeObject(forKey: userCachePrefix + "\(userId)")
         persistAccounts()
@@ -281,37 +284,35 @@ final class SessionStore {
     func purgeCurrentAccount() {
         lock.lock()
         defer { lock.unlock() }
-        let userId = activeUserId
+        let userId = storedActiveUserId
         if userId > 0 {
             Keychain.delete(accountTokenPrefix + "\(userId)")
             defaults.removeObject(forKey: userCachePrefix + "\(userId)")
-            accounts.removeAll(where: { $0.userId == userId })
+            storedAccounts.removeAll(where: { $0.userId == userId })
             persistAccounts()
         }
-        token = nil
-        cachedUser = nil
-        activeUserId = 0
+        storedToken = nil
+        storedUser = nil
+        storedActiveUserId = 0
         Keychain.delete(tokenKey)
         defaults.removeObject(forKey: userKey)
         defaults.removeObject(forKey: activeUserIdKey)
     }
 
+    // MARK: - 账号列表维护（调用方需已持有 lock）
+
     /// 当前 token 写回账号列表镜像，保证列表与登录态一致。
     private func syncAccountToken(userId: Int, token: String) {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let index = accounts.firstIndex(where: { $0.userId == userId }) else { return }
-        guard accounts[index].token != token else { return }
-        accounts[index].token = token
+        guard let index = storedAccounts.firstIndex(where: { $0.userId == userId }) else { return }
+        guard storedAccounts[index].token != token else { return }
+        storedAccounts[index].token = token
         persistAccounts()
     }
 
     private func upsertAccount(user: User, token: String) {
-        lock.lock()
-        defer { lock.unlock() }
         guard user.id > 0, !token.isEmpty else { return }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let existing = accounts.first(where: { $0.userId == user.id })
+        let existing = storedAccounts.first(where: { $0.userId == user.id })
         let account = AccountSession(
             userId: user.id,
             account: user.account ?? existing?.account,
@@ -320,21 +321,21 @@ final class SessionStore {
             token: token,
             updatedAt: now
         )
-        accounts.removeAll(where: { $0.userId == user.id })
-        accounts.insert(account, at: 0)
-        accounts.sort { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
+        storedAccounts.removeAll(where: { $0.userId == user.id })
+        storedAccounts.insert(account, at: 0)
+        storedAccounts.sort { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
         persistAccounts()
     }
 
     private func refreshAccountProfile(_ user: User) {
         guard user.id > 0 else { return }
-        guard let index = accounts.firstIndex(where: { $0.userId == user.id }) else {
-            if let activeToken = token, !activeToken.isEmpty, activeUserId == user.id {
+        guard let index = storedAccounts.firstIndex(where: { $0.userId == user.id }) else {
+            if let activeToken = storedToken, !activeToken.isEmpty, storedActiveUserId == user.id {
                 upsertAccount(user: user, token: activeToken)
             }
             return
         }
-        var account = accounts[index]
+        var account = storedAccounts[index]
         var changed = false
         if let value = user.account, account.account != value {
             account.account = value
@@ -350,16 +351,14 @@ final class SessionStore {
         }
         guard changed else { return }
         account.updatedAt = Int64(Date().timeIntervalSince1970 * 1000)
-        accounts[index] = account
-        accounts.sort { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
+        storedAccounts[index] = account
+        storedAccounts.sort { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
         persistAccounts()
     }
 
     private func persistAccounts() {
-        lock.lock()
-        defer { lock.unlock() }
         // token 只落 Keychain；UserDefaults 里保留空串作为占位，避免明文存 token。
-        let sanitized = accounts.map { account -> AccountSession in
+        let sanitized = storedAccounts.map { account -> AccountSession in
             var value = account
             value.token = ""
             return value
@@ -371,9 +370,6 @@ final class SessionStore {
 
     private func loadCachedUser(userId: Int) -> User? {
         guard userId > 0 else { return nil }
-        if let data = defaults.data(forKey: userCachePrefix + "\(userId)") {
-            return try? JSONDecoder().decode(User.self, from: data)
-        }
-        return nil
+        return Self.decodeUser(defaults, key: userCachePrefix + "\(userId)")
     }
 }

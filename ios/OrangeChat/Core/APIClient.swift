@@ -151,22 +151,28 @@ final class APIClient {
 
     private let session: URLSession
     private let uploadSession: URLSession
-    private let decoder = JSONDecoder()
     private let uploadBoundaryPrefix = "OrangeChatBoundary"
+
+    /// JSONDecoder 非线程安全：每个并发请求各自建一个（成本远低于一次 JSON 解析）。
+    private func makeDecoder() -> JSONDecoder { JSONDecoder() }
+
     private let refreshLock = NSLock()
-    private var refreshTask: (id: UUID, token: String, task: Task<Bool, Error>)?
+    private var refreshFlight: (id: UUID, token: String, task: Task<Bool, Error>)?
 
     private init() {
+        // 启动路径只构造 URLSession，不发起任何请求。
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 90
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.waitsForConnectivity = false
         session = URLSession(configuration: configuration)
 
         let uploadConfiguration = URLSessionConfiguration.default
         uploadConfiguration.timeoutIntervalForRequest = 120
         uploadConfiguration.timeoutIntervalForResource = 300
         uploadConfiguration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        uploadConfiguration.waitsForConnectivity = false
         uploadSession = URLSession(configuration: uploadConfiguration)
     }
 
@@ -203,6 +209,7 @@ final class APIClient {
         body: [String: Any]?,
         allowRefresh: Bool = true
     ) async throws -> T {
+        let decoder = makeDecoder()
         // 记录请求发出时的会话身份：回包时用于识别切号前发出的旧请求。
         let requestToken = SessionStore.shared.token
         let requestUserId = SessionStore.shared.activeUserId
@@ -242,8 +249,7 @@ final class APIClient {
                 throw ApiError.server(code: "INVALID_CREDENTIALS", message: "账号或密码错误")
             }
             if path.hasPrefix("/auth/refresh") {
-                throw ApiError.unauthorized
-            }
+                throw ApiError.unauthorized            }
             // 切号后旧请求的 401 不能刷新/登出新账号。
             guard SessionStore.shared.activeUserId == requestUserId,
                   SessionStore.shared.token == requestToken else {
@@ -352,40 +358,40 @@ final class APIClient {
 
     /// 只允许用请求发出时的 token 刷新，避免旧账号请求借新账号 token 复活。
     func refreshTokenOnce(token: String) async throws -> Bool {
-        let task = refreshTaskIfNeeded(token: token)
-        do {
-            let result = try await task.task.value
-            clearRefreshTask(id: task.id)
-            return result
-        } catch {
-            clearRefreshTask(id: task.id)
-            throw error
-        }
+        // 单飞：飞行中的 Task 自己持有 self，外层 await 不会造成循环引用。
+        let (id, task) = refreshFlightIfNeeded(token: token)
+        defer { clearRefreshFlight(id: id) }
+        return try await task.value
     }
 
-    private func refreshTaskIfNeeded(token: String) -> (id: UUID, token: String, task: Task<Bool, Error>) {
+    /// 单飞：同一 token 的并发 401 只发一次 /auth/refresh；换 token 后另开一个飞行任务。
+    /// 加锁区内只创建 Task、不 await，不会阻塞调用线程。
+    private func refreshFlightIfNeeded(token: String) -> (id: UUID, task: Task<Bool, Error>) {
         refreshLock.lock()
         defer { refreshLock.unlock() }
-        if let existing = refreshTask, existing.token == token { return existing }
+        if let existing = refreshFlight, existing.token == token {
+            return (existing.id, existing.task)
+        }
         let id = UUID()
         let task = Task<Bool, Error> { [weak self] in
             guard let self else { return false }
             return try await self.performRefresh(token: token)
         }
-        refreshTask = (id, token, task)
-        return (id, token, task)
+        refreshFlight = (id: id, token: token, task: task)
+        return (id, task)
     }
 
-    private func clearRefreshTask(id: UUID) {
+    private func clearRefreshFlight(id: UUID) {
         refreshLock.lock()
-        if refreshTask?.id == id {
-            refreshTask = nil
+        if refreshFlight?.id == id {
+            refreshFlight = nil
         }
         refreshLock.unlock()
     }
 
     private func performRefresh(token: String) async throws -> Bool {
         guard !token.isEmpty else { return false }
+        let decoder = makeDecoder()
         var urlRequest = URLRequest(url: Endpoints.apiURL("/auth/refresh"))
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -1304,6 +1310,7 @@ final class APIClient {
         allowRefresh: Bool = true
     ) async throws -> String {
         let fileData = data
+        let decoder = makeDecoder()
         let requestToken = SessionStore.shared.token
         let requestUserId = SessionStore.shared.activeUserId
         let boundary = "\(uploadBoundaryPrefix)-\(UUID().uuidString)"

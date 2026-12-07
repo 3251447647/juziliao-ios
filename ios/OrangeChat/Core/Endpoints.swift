@@ -6,31 +6,97 @@ enum Endpoints {
     private static let defaultAPIBase = "https://juziliao.cn/api"
     private static let defaultWSBase = "wss://juziliao.cn/ws"
 
+    /// "https://host:port/path" 的正则：App Transport Security 要求 host 必须是可解析的字面量，
+    /// 带 $(...) 构建变量（Xcode 未替换/替换失败的 Info.plist）在这里被识别为非法配置。
+    private static let httpBasePattern = try? NSRegularExpression(
+        pattern: "^https?://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?(/.*)?$"
+    )
+    private static let wsBasePattern = try? NSRegularExpression(
+        pattern: "^wss?://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?(/.*)?$"
+    )
+
+    /// 兜底地址按常量字面量兜底：即使常量本身写错，也退到合法的相对 URL，绝不返回 nil。
     static var apiBase: URL {
-        if let raw = Bundle.main.object(forInfoDictionaryKey: "OrangeChatAPIBase") as? String,
-           let url = URL(string: raw), !raw.isEmpty {
+        if let url = configuredBase(forKey: "OrangeChatAPIBase") {
             return url
         }
-        return URL(string: defaultAPIBase)!
+        if let url = URL(string: defaultAPIBase) {
+            return url
+        }
+        return URL(fileURLWithPath: "/")
     }
 
     static var wsBase: URL {
-        if let raw = Bundle.main.object(forInfoDictionaryKey: "OrangeChatWSBase") as? String,
-           let url = URL(string: raw), !raw.isEmpty {
+        if let url = configuredBase(forKey: "OrangeChatWSBase") {
             return url
         }
-        return URL(string: defaultWSBase)!
+        if let url = URL(string: defaultWSBase) {
+            return url
+        }
+        return URL(fileURLWithPath: "/")
+    }
+
+    /// Info.plist 覆盖值只在联调时使用：空白/非法一律视作未配置。
+    private static func configuredBase(forKey key: String) -> URL? {
+        guard let raw = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        // URL(string:) 不校验 host 合法性，含空格/括号的文本照样能构造出来，
+        // 交给 URLSession 使用会直接抛 NSURLErrorUnsupportedURL；这里先按白名单过滤。
+        guard isValidBase(value, scheme: key == "OrangeChatWSBase" ? "ws" : "http") else { return nil }
+        return URL(string: value)
+    }
+
+    /// 合法 base 必须带 http(s)/ws(s) scheme，host 为域名或 IPv4，可选端口与路径。
+    private static func isValidBase(_ value: String, scheme: String) -> Bool {
+        let lowercased = value.lowercased()
+        let hasScheme = scheme == "ws"
+            ? (lowercased.hasPrefix("ws://") || lowercased.hasPrefix("wss://"))
+            : (lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://"))
+        guard hasScheme else { return false }
+        let pattern = scheme == "ws" ? wsBasePattern : httpBasePattern
+        guard let pattern, let url = URL(string: value), let host = url.host, !host.isEmpty else {
+            // 正则不可用时退回最基础约束：不能含空白、括号等非法字符。
+            return !value.contains(" ") && !value.contains("(") && !value.contains(")")
+        }
+        let range = NSRange(value.startIndex..<value.endIndex, in: value)
+        return pattern.firstMatch(in: value, range: range) != nil
+    }
+
+    /// 服务端返回的相对路径直接拼到 base 后面：absolute URL 解析会丢掉 /api 前缀。
+    static func makeURL(base: URL, path: String) -> URL {
+        let baseString = base.absoluteString
+        if path.isEmpty {
+            return URL(string: baseString) ?? base
+        }
+        let prefix = baseString.hasSuffix("/") ? baseString : baseString + "/"
+        let trimmed = path.hasPrefix("/") ? String(path.dropFirst()) : path
+        return URL(string: prefix + trimmed) ?? base.appendingPathComponent(trimmed)
     }
 
     static func apiURL(_ path: String, query: [String: String] = [:]) -> URL {
-        let trimmed = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        let url = apiBase.appendingPathComponent(trimmed)
-        guard !query.isEmpty,
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return url
+        let url = makeURL(base: apiBase, path: path)
+        guard !query.isEmpty else { return url }
+        // 用 components(url:resolvingAgainstBaseURL:false) 手工拼 query；失败时退回 path 字符串拼接。
+        if var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+            if let resolved = components.url {
+                return resolved
+            }
         }
-        components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
-        return components.url ?? url
+        var text = url.absoluteString
+        let encoded = query.map { key, value -> String in
+            let k = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
+            let v = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
+            return "\(k)=\(v)"
+        }
+        .sorted()
+        .joined(separator: "&")
+        if !encoded.isEmpty {
+            text += url.query == nil ? "?" : "&"
+            text += encoded
+        }
+        return URL(string: text) ?? url
     }
 
     static func groupMentionCandidates(groupId: Int) -> String {
@@ -101,7 +167,15 @@ enum Endpoints {
         var items = components.queryItems ?? []
         items.append(URLQueryItem(name: "token", value: token))
         components.queryItems = items
-        return components.url
+        if let url = components.url {
+            return url
+        }
+        // 极端情况下 components 构造失败：按字符串拼接，仍失败交由调用方放弃建连。
+        var base = wsBase.absoluteString
+        base += base.contains("?") ? "&" : "?"
+        base += "token="
+        base += token.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return URL(string: base)
     }
 
     /// 媒体地址可能是绝对地址，也可能以 /uploads/ 开头。
