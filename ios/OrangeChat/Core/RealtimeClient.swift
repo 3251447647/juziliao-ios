@@ -104,7 +104,6 @@ final class RealtimeClient {
         let socket = newSession.webSocketTask(with: url)
         task = socket
         socket.resume()
-        // WS 回调可能落到后台队列，统一回主队列后再动状态。
         startPing()
         startWatchdog()
         let socketGeneration = generation
