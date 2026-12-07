@@ -43,19 +43,14 @@ jobs:
       - name: Show toolchain
         run: xcodebuild -version
 
-      - name: Cache Swift packages
+      - name: Cache DerivedData
         uses: actions/cache@v4
         with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            ~/Library/org.swift.swiftpm
-            .spm-cache
-          key: spm-${{ hashFiles('ios/project.yml') }}
-          restore-keys: spm-
-
-      - name: Resolve Swift packages
-        working-directory: ios-new
-        run: xcodebuild -resolvePackageDependencies -project OrangeChat.xcodeproj -scheme OrangeChat -clonedSourcePackagesDirPath ../.spm-cache
+          path: ios-new/build
+          key: dd-${{ runner.os }}-${{ hashFiles('ios-new/project.yml') }}-${{ github.sha }}
+          restore-keys: |
+            dd-${{ runner.os }}-${{ hashFiles('ios-new/project.yml') }}-
+            dd-${{ runner.os }}-
 
       - name: Build (fail on any compile error)
         working-directory: ios-new
@@ -68,7 +63,6 @@ jobs:
             -configuration Debug \
             -sdk iphoneos \
             -derivedDataPath build \
-            -clonedSourcePackagesDirPath ../.spm-cache \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
