@@ -68,6 +68,9 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             COMPILER_INDEX_STORE_ENABLE=NO \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            SWIFT_COMPILATION_MODE=wholemodule \
             build 2>&1 | tee /tmp/build.log
           # 有 error 直接失败，避免产出带语法问题的包。
           if grep -qE ": error: " /tmp/build.log; then
