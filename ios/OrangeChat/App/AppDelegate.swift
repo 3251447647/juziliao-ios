@@ -29,9 +29,6 @@ enum OrientationLock {
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
-    func applicationDidEnterBackground(_ application: UIApplication) {
-    }
-
     func application(
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?

@@ -32,7 +32,6 @@ struct ChatScreen: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task { await loadInitial() }
         .onReceive(NotificationCenter.default.publisher(for: .ocNewMessage)) { note in

@@ -14,14 +14,9 @@ struct OrangeChatApp: App {
     @State private var privacyDeclined = false
 
     init() {
-        // 启动初始化逐段隔离：任一环节异常都不能让 App 在启动期直接崩溃。
-        Self.safely { Endpoints.configureURLCache() }
-        Self.safely { LocalNotifier.shared.configure() }
-        Self.safely { Self.configureAppearance() }
-    }
-
-    private static func safely(_ work: () -> Void) {
-        _ = work
+        Endpoints.configureURLCache()
+        LocalNotifier.shared.configure()
+        Self.configureAppearance()
     }
 
     var body: some Scene {

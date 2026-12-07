@@ -24,15 +24,6 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
         return settings.authorizationStatus
     }
 
-    /// 查询失败一律当作"已决定"，避免启动期因通知服务异常阻塞或闪退。
-    func authorizationStatusSafe() async -> UNAuthorizationStatus {
-        await withCheckedContinuation { continuation in
-            center.getNotificationSettings { settings in
-                continuation.resume(returning: settings.authorizationStatus)
-            }
-        }
-    }
-
     @MainActor
     func openSystemSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }

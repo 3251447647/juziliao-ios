@@ -641,7 +641,6 @@ struct ChatView: View {
     }
 
     var body: some View {
-        // 旧聊天页在进入时会卡死主线程（已被系统强杀），这里改用结构极简的 ChatScreen。
         ChatScreen(conversation: conversation)
     }
 
