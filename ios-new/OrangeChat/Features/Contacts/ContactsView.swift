@@ -78,6 +78,26 @@ struct ContactsView: View {
         .background(OCTheme.card)
         .navigationTitle("联系人")
         .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog(
+            menuGroup?.displayName ?? "分组操作",
+            isPresented: Binding(
+                get: { menuGroup != nil },
+                set: { if !$0 { menuGroup = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("重命名") {
+                renaming = menuGroup
+                menuGroup = nil
+                showRenameDialog = true
+            }
+            Button("删除", role: .destructive) {
+                deleting = menuGroup
+                menuGroup = nil
+                showDeleteDialog = true
+            }
+            Button("取消", role: .cancel) { menuGroup = nil }
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink {
@@ -268,15 +288,8 @@ struct ContactsView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Menu {
-                            Button("重命名") {
-                                renaming = group
-                                showRenameDialog = true
-                            }
-                            Button("删除", role: .destructive) {
-                                deleting = group
-                                showDeleteDialog = true
-                            }
+                        Button {
+                            menuGroup = group
                         } label: {
                             Image(systemName: "ellipsis")
                                 .font(OCFont.semibold(18))
@@ -284,6 +297,7 @@ struct ContactsView: View {
                                 .frame(width: 34, height: 34)
                                 .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                         .padding(.trailing, 8)
                     }
                     OCRowDivider(inset: 68)
@@ -293,6 +307,8 @@ struct ContactsView: View {
             Color.clear.frame(height: 16)
         }
     }
+
+    @State private var menuGroup: ContactGroup?
 
     private var friendsTab: some View {
         VStack(spacing: 0) {

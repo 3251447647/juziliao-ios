@@ -54,6 +54,71 @@ extension OCIconRow where Trailing == EmptyView {
     }
 }
 
+// MARK: - 发现页入口行
+
+/// 发现页入口行：40dp 圆角 13 图标块 + 16 SemiBold 标题 + 11 副标题 + 18 箭头。
+/// 对齐 Kotlin `DiscoverRow`，通讯录 / 我的页同款结构。
+struct OCFeatureRow<Trailing: View>: View {
+    var icon: String
+    var tint: Color = OCTheme.primary
+    var title: String
+    var subtitle: String? = nil
+    var titleWeight: Font.Weight = .semibold
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 11) {
+            OCIconSquare(icon: icon, tint: tint, size: 40, corner: 13, iconSize: 23, fill: OCTheme.orangeSoft)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 16, weight: titleWeight))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 6)
+            trailing()
+            Image(systemName: "chevron.right")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(OCTheme.secondaryText)
+                .frame(width: 18)
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
+    }
+}
+
+extension OCFeatureRow where Trailing == EmptyView {
+    init(
+        icon: String,
+        tint: Color = OCTheme.primary,
+        title: String,
+        subtitle: String? = nil,
+        titleWeight: Font.Weight = .semibold
+    ) {
+        self.init(icon: icon, tint: tint, title: title, subtitle: subtitle, titleWeight: titleWeight) {
+            EmptyView()
+        }
+    }
+}
+
+/// 兼容旧调用（页面历史上用 OCIconTile 绘制图标块）：等同 OCIconSquare，40 圆角 13 橙色底。
+struct OCIconTile: View {
+    var icon: String
+    var tint: Color = OCTheme.primary
+    var size: CGFloat = 40
+
+    var body: some View {
+        OCIconSquare(icon: icon, tint: tint, size: size, corner: size * 0.325, iconSize: size * 0.575)
+    }
+}
+
 // MARK: - 通用列表行
 
 /// 好友 / 搜索结果通用行：头像 + 昵称（会员 / 靓号配色）+ 橘子号 + 右侧角标。

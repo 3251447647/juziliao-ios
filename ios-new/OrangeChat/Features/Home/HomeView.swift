@@ -99,6 +99,7 @@ struct HomeView: View {
     @State private var loading = false
     @State private var plusOpen = false
     @State private var showScanner = false
+    @State private var userRouteId: Int?
     @State private var showAnnouncementDetail = false
     @State private var announcementDismissed = false
     @State private var announcementKey = ""
@@ -191,6 +192,14 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showAnnouncementDetail) {
                 AnnouncementDetailSheet(text: announcementText)
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { userRouteId != nil },
+                set: { if !$0 { userRouteId = nil } }
+            )) {
+                if let userId = userRouteId {
+                    UserProfileView(userId: userId)
+                }
             }
             .alert("全部标记已读", isPresented: $showMarkAllRead) {
                 Button("取消", role: .cancel) {}
@@ -288,7 +297,7 @@ struct HomeView: View {
             ConversationRowView(row: row)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .frame(minHeight: 48, alignment: .leading)
+                .frame(minHeight: 66, alignment: .leading)
                 .background(row.isPinned ? OCTheme.pinnedRow : OCTheme.card)
                 .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
@@ -396,6 +405,7 @@ struct HomeView: View {
 
     // MARK: 顶部 + 菜单
 
+    @ViewBuilder
     private var plusMenu: some View {
         ZStack(alignment: .topTrailing) {
             Color.clear
@@ -508,9 +518,66 @@ struct HomeView: View {
     }
 
     private func handleScan(_ code: String) {
-        let text = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        app.showToast("已识别二维码")
+        let raw = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+        // 对齐 Android QrUtil.parse：juziliao://user/{id} > juziliao://group/{id} > 网页 /u/{号} > 纯橘子号。
+        let lowered = raw.lowercased()
+        if let id = Self.matchId(lowered, prefix: "juziliao://user/"), id > 0 {
+            openUser(id)
+            return
+        }
+        if let id = Self.matchId(lowered, prefix: "juziliao://group/"), id > 0 {
+            app.showToast("已识别群二维码，请在群资料页加入")
+            return
+        }
+        if let number = Self.orangeNumber(in: raw), !number.isEmpty {
+            resolveOrangeNumber(number)
+            return
+        }
+        app.showToast("不是有效的橘子聊二维码")
+    }
+
+    private static func matchId(_ text: String, prefix: String) -> Int? {
+        guard text.hasPrefix(prefix) else { return nil }
+        let rest = text.dropFirst(prefix.count)
+        guard !rest.isEmpty, rest.allSatisfy({ $0.isNumber }) else { return nil }
+        return Int(rest)
+    }
+
+    /// `https://juziliao.cn/u/{号}` 或纯橘子号（5–12 位）。
+    private static func orangeNumber(in raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.count >= 5, trimmed.count <= 12, trimmed.allSatisfy({ $0.isNumber }) {
+            return trimmed
+        }
+        let lowered = trimmed.lowercased()
+        guard let range = lowered.range(of: "/u/") else { return nil }
+        let tail = lowered[range.upperBound...]
+        let value = tail.prefix { $0.isLetter || $0.isNumber || $0 == "_" }
+        return value.isEmpty ? nil : String(value)
+    }
+
+    private func resolveOrangeNumber(_ number: String) {
+        Task {
+            do {
+                let page: UserListResponse = try await APIClient.shared.get(
+                    Endpoints.Path.usersSearch,
+                    query: ["q": number]
+                )
+                guard let user = page.users.first(where: { $0.orangeNumber == number }) else {
+                    app.showToast("不是有效的橘子聊二维码")
+                    return
+                }
+                openUser(user.id)
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
+        }
+    }
+
+    private func openUser(_ userId: Int) {
+        guard userId > 0 else { return }
+        userRouteId = userId
     }
 
     private func handleAppear() {
@@ -619,7 +686,7 @@ private struct ConversationRowView: View {
                 .lineLimit(1)
             if row.unread > 0 {
                 if row.muted {
-                    OCBadgeDot()
+                    OCBadge(count: 1, muted: true)
                 } else {
                     OCBadge(count: row.unread)
                 }
@@ -649,6 +716,7 @@ private struct ConversationActionSheet: View {
                     .foregroundColor(OCTheme.secondaryText)
             }
             .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
 
             OCDivider()
             actionButton(
@@ -712,7 +780,7 @@ private struct ConversationActionSheet: View {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(OCFont.iconRegular)
-                    .foregroundColor(OCTheme.primary)
+                    .foregroundColor(OCTheme.orange)
                     .frame(width: 24)
                 Text(title)
                     .font(OCFont.bodyLarge)
@@ -744,7 +812,7 @@ private struct AnnouncementDetailSheet: View {
                 Text(text)
                     .font(OCFont.bodyMedium)
                     .foregroundColor(OCTheme.text)
-                    .lineSpacing(OCLineHeight.bodyLarge)
+                    .lineSpacing(OCLineHeight.bodyMedium)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.top, 14)

@@ -94,10 +94,12 @@ struct ChatMessageRow: View {
     @State private var suppressTap = false
 
     var body: some View {
-        if message.isRecalled {
-            recalledLine
-        } else {
-            messageRow
+        SwiftUI.Group {
+            if message.isRecalled {
+                recalledLine
+            } else {
+                messageRow
+            }
         }
     }
 
@@ -180,6 +182,7 @@ struct ChatMessageRow: View {
         )
     }
 
+    /// 气泡列：群聊昵称在上（下方 2），已读标签在下（上方 3、右侧 4），最大宽 280。
     private var bodyColumn: some View {
         VStack(alignment: isMine ? .trailing : .leading, spacing: 0) {
             if showName {
@@ -199,6 +202,7 @@ struct ChatMessageRow: View {
         .frame(maxWidth: 280, alignment: isMine ? .trailing : .leading)
     }
 
+    /// 群聊对方昵称：11sp，会员/靓号配色优先、否则 TextSecondary；后接角色角标与徽章。
     private var nameLine: some View {
         HStack(spacing: 4) {
             Text(senderName)
@@ -215,17 +219,11 @@ struct ChatMessageRow: View {
             if !roleLabel.isEmpty {
                 OCGroupRoleBadge(label: roleLabel)
             }
-            if senderVipLevel > 0 || senderPretty {
-                HStack(spacing: 3) {
-                    if senderVipLevel > 0 {
-                        OCVipBadge(level: senderVipLevel)
-                    }
-                    if senderPretty {
-                        OCCompactPrettyBadge(number: senderOrangeId, showNumber: false)
-                    }
-                }
-                .fixedSize()
-                .frame(maxWidth: 110, alignment: .leading)
+            if senderVipLevel > 0 {
+                OCVipBadge(level: senderVipLevel)
+            }
+            if senderPretty {
+                OCCompactPrettyBadge(number: senderOrangeId, showNumber: false)
             }
         }
         .padding(.leading, 4)
@@ -245,161 +243,109 @@ struct ChatMessageRow: View {
         } else if ChatCardPayload.isCardContent(message.content) {
             genericBubble(text: "[卡片消息]")
         } else if message.type == "image" {
-            imageContent
+            imageBlock
         } else if message.type == "voice" {
-            voiceContent
+            voiceBubble
         } else if message.type == "video" {
             genericBubble(text: "[视频]")
         } else {
-            textContent
+            textBubble
         }
     }
 
-    private var textContent: some View {
-        let text = MediaContent.text(from: message.content)
-            ?? (message.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return ChatBubble(isMine: isMine) {
+    // MARK: 文本气泡
+
+    private var textBubble: some View {
+        let raw = (message.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let decoded = MediaContent.text(from: message.content) ?? raw
+        let shown = decoded.isEmpty ? "[空消息]" : decoded
+        let reply = message.replyTo
+        return ChatBubble(isMine: isMine, content: {
             VStack(alignment: .leading, spacing: 6) {
-                if let reply = message.replyTo {
+                if let reply {
                     replyQuote(reply)
                 }
-                Text(text.isEmpty ? "[空消息]" : text)
+                Text(shown)
                     .font(OCFont.bodyLarge)
                     .lineSpacing(OCLineHeight.bodyLarge)
                     .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
+        })
     }
 
     private func replyQuote(_ reply: ReplyTo) -> some View {
-        ChatReplyQuote(reply: reply, isMine: isMine) {
-            if let id = reply.messageId, id > 0 {
-                onReplyTap(id)
-            }
+        // 对齐 Android：引用块在气泡内部（同底色块 + 下方 6 间距）。
+        return ChatReplyQuote(reply: reply, isMine: isMine, onTap: { jumpToReply(reply) })
+    }
+
+    private func jumpToReply(_ reply: ReplyTo) {
+        if let id = reply.messageId, id > 0 {
+            onReplyTap(id)
         }
     }
 
-    @ViewBuilder
-    private var imageContent: some View {
-        if ChatMedia.isSticker(message) {
-            stickerContent
-        } else if let url = ChatMedia.imageURL(for: message) {
-            VStack(alignment: .leading, spacing: 5) {
-                if let reply = message.replyTo {
-                    replyQuote(reply)
-                }
-                Button {
-                    handleImageTap(url)
-                } label: {
-                    imageView(url: url, size: ChatMedia.bubbleSize(for: message))
-                }
-                .buttonStyle(.plain)
-            }
-        } else {
-            genericBubble(text: "[图片]")
-        }
+    // MARK: 图片 / 表情
+
+    private var imageBlock: some View {
+        ChatMediaBlock(
+            url: ChatMedia.imageURL(for: message),
+            reply: message.replyTo,
+            sticker: ChatMedia.isSticker(message),
+            imageSize: ChatMedia.bubbleSize(for: message),
+            stickerSize: ChatMedia.stickerSize(for: message),
+            isMine: isMine,
+            onImageTap: { handleImageTap($0) },
+            onReplyTap: { jumpToReply($0) }
+        )
     }
 
-    private func imageView(url: URL, size: CGSize) -> some View {
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let image):
-                image
-                    .resizable()
-                    .scaledToFit()
-            case .failure:
-                imageFallback
-            default:
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(OCTheme.fieldBackground)
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .background(OCTheme.separator)
-        .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
-    }
+    // MARK: 语音气泡
 
-    private var imageFallback: some View {
-        ZStack {
-            OCTheme.fieldBackground
-            Image(systemName: "photo")
-                .font(OCFont.iconLarge)
-                .foregroundColor(OCTheme.tertiaryText)
-        }
-    }
-
-    @ViewBuilder
-    private var stickerContent: some View {
-        if let url = ChatMedia.imageURL(for: message) {
-            let size = ChatMedia.stickerSize(for: message)
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    image
-                        .resizable()
-                        .scaledToFit()
-                } else {
-                    imageFallback
-                }
-            }
-            .frame(width: size.width, height: size.height)
-            .clipShape(RoundedRectangle(cornerRadius: OCTheme.avatarCommentRadius, style: .continuous))
-        } else {
-            Text("[表情]")
-                .font(OCFont.bodyLarge)
-                .foregroundColor(OCTheme.text)
-                .padding(10)
-                .background(OCTheme.bubbleOther)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        }
-    }
-
-    private var voiceContent: some View {
-        Button(action: handleVoiceTap) {
-            VStack(alignment: .leading, spacing: 5) {
-                if let reply = message.replyTo {
-                    replyQuote(reply)
-                }
-                HStack(spacing: 5) {
-                    Image(systemName: "mic.fill")
-                        .font(OCFont.iconRegular)
-                        .foregroundColor(
-                            isPlayingVoice
-                                ? OCTheme.orangeDeep
-                                : (isMine ? OCTheme.bubbleTextMine : OCTheme.text)
+    private var voiceBubble: some View {
+        let reply = message.replyTo
+        let seconds = max(1, message.duration ?? 0)
+        return Button(action: handleVoiceTap) {
+            ChatBubble(isMine: isMine, content: {
+                VStack(alignment: .leading, spacing: 5) {
+                    if let reply {
+                        replyQuote(reply)
+                    }
+                    HStack(spacing: 5) {
+                        Image(systemName: "mic.fill")
+                            .font(OCFont.iconRegular)
+                            .foregroundColor(
+                                isPlayingVoice
+                                    ? OCTheme.orangeDeep
+                                    : (isMine ? OCTheme.bubbleTextMine : OCTheme.text)
+                            )
+                        VoiceWaveform(
+                            color: isPlayingVoice
+                                ? OCTheme.orange
+                                : (isMine ? OCTheme.bubbleTextMine.opacity(0.8) : OCTheme.text.opacity(0.8)),
+                            seed: seconds + message.id + (message.senderId ?? 0)
                         )
-                    VoiceWaveform(
-                        color: isPlayingVoice
-                            ? OCTheme.orange
-                            : (isMine ? OCTheme.bubbleTextMine.opacity(0.8) : OCTheme.text.opacity(0.8)),
-                        seed: (message.duration ?? 0) + message.id + (message.senderId ?? 0)
-                    )
-                    .frame(width: 64, height: 16)
-                    .padding(.leading, 2)
-                    Text("\(max(1, message.duration ?? 0))\"")
-                        .font(OCFont.bodySmall)
-                        .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
                         .padding(.leading, 2)
+                        Text("\(seconds)\"")
+                            .font(OCFont.bodySmall)
+                            .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
+                            .padding(.leading, 2)
+                    }
                 }
                 .frame(minWidth: 86, alignment: .leading)
-            }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 12)
-            .background(isMine ? AnyShapeStyle(OCTheme.bubbleMine) : AnyShapeStyle(OCTheme.bubbleOther))
-            .clipShape(ChatBubbleShape(isMine: isMine))
+            })
         }
         .buttonStyle(.plain)
     }
 
     private func genericBubble(text: String) -> some View {
-        ChatBubble(isMine: isMine) {
+        ChatBubble(isMine: isMine, content: {
             Text(text)
                 .font(OCFont.bodyLarge)
                 .lineSpacing(OCLineHeight.bodyLarge)
                 .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
-        }
+        })
     }
 
     private func handleImageTap(_ url: URL) {
@@ -427,6 +373,84 @@ struct ChatMessageRow: View {
     }
 }
 
+// MARK: - 图片 / 表情块
+
+/// 图片消息：引用块在气泡外、图片圆角 16（表情 8）、失败态灰底图标。
+/// 单独成结构体，避免在消息行里堆叠多种 AsyncImage 泛型分支。
+private struct ChatMediaBlock: View {
+    let url: URL?
+    let reply: ReplyTo?
+    let sticker: Bool
+    let imageSize: CGSize
+    let stickerSize: CGSize
+    let isMine: Bool
+    let onImageTap: (URL) -> Void
+    let onReplyTap: (ReplyTo) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let reply {
+                ChatReplyQuote(reply: reply, isMine: isMine, onTap: { onReplyTap(reply) })
+            }
+            if let url {
+                Button {
+                    onImageTap(url)
+                } label: {
+                    media(url: url)
+                }
+                .buttonStyle(.plain)
+            } else {
+                fallback
+                    .frame(width: 96, height: 96)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func media(url: URL) -> some View {
+        if sticker {
+            AsyncImage(url: url) { phase in
+                if case .success(let image) = phase {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                } else {
+                    fallback
+                }
+            }
+            .frame(width: stickerSize.width, height: stickerSize.height)
+            .clipShape(RoundedRectangle(cornerRadius: OCTheme.avatarCommentRadius, style: .continuous))
+        } else {
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFit()
+                case .failure:
+                    fallback
+                default:
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(OCTheme.fieldBackground)
+                }
+            }
+            .frame(width: imageSize.width, height: imageSize.height)
+            .background(OCTheme.separator)
+            .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
+        }
+    }
+
+    private var fallback: some View {
+        ZStack {
+            OCTheme.fieldBackground
+            Image(systemName: "photo")
+                .font(OCFont.iconLarge)
+                .foregroundColor(OCTheme.tertiaryText)
+        }
+    }
+}
+
 // MARK: - 语音波形
 
 /// Android `VoiceWaveform`：12 根 4dp 圆角竖条，高度由种子决定，仅用于视觉。
@@ -436,19 +460,21 @@ private struct VoiceWaveform: View {
 
     var body: some View {
         let bars = 12
-        let gap: CGFloat = 64 / CGFloat(bars)
+        let width: CGFloat = 64
+        let height: CGFloat = 16
+        let gap = width / CGFloat(bars)
         let barWidth = gap * 0.42
         HStack(spacing: 0) {
             ForEach(0..<bars, id: \.self) { index in
                 let factor = 0.3 + CGFloat((seed >> (index % 12)) & 7) / 10
-                let height = min(max(16 * factor, 4), 16)
+                let barHeight = min(max(height * factor, 4), height)
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(color)
-                    .frame(width: barWidth, height: height)
+                    .frame(width: barWidth, height: barHeight)
                     .frame(width: gap)
             }
         }
-        .frame(width: 64, height: 16, alignment: .center)
+        .frame(width: width, height: height, alignment: .center)
     }
 }
 
@@ -462,14 +488,10 @@ private struct ChatReplyQuote: View {
 
     var body: some View {
         Button(action: onTap) {
-            (nameText + Text("：" + previewText))
+            (nameText + Text("：" + reply.displayPreview))
                 .font(OCFont.bodySmall)
                 .lineSpacing(4)
-                .foregroundColor(
-                    isMine
-                        ? OCTheme.bubbleTextMine.opacity(0.88)
-                        : OCTheme.secondaryText
-                )
+                .foregroundColor(isMine ? OCTheme.bubbleTextMine.opacity(0.88) : OCTheme.secondaryText)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .padding(.horizontal, 8)
@@ -483,21 +505,22 @@ private struct ChatReplyQuote: View {
     private var nameText: Text {
         Text(reply.displaySenderName).fontWeight(.medium)
     }
-
-    private var previewText: String {
-        reply.displayPreview
-    }
 }
 
 // MARK: - 气泡
 
-/// 气泡：Android 形状 topStart/topEnd = 16，靠头像一侧底角 = 4，另一侧 = 16。
+/// 气泡：Android 形状 topStart/topEnd = 16，靠头像一侧底角 = 4，另一侧 = 16；内边距 14/10。
 struct ChatBubble<Content: View>: View {
     let isMine: Bool
-    @ViewBuilder let content: () -> Content
+    let content: Content
+
+    init(isMine: Bool, @ViewBuilder content: () -> Content) {
+        self.isMine = isMine
+        self.content = content()
+    }
 
     var body: some View {
-        content()
+        content
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(

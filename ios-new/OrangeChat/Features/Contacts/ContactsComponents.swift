@@ -1,22 +1,9 @@
 import SwiftUI
 
-// MARK: - Android 口径补充令牌
-// 通讯录 / 群聊页面使用的中间档字号与管理员紫，Android 值为 11/11.5/13/14.5 等，
-// 全部经 OCFont.* / OCTheme.* 取用，页面内不出现裸字号与裸色值。
-
-extension OCTheme {
-    /// Android `AdminPurple`（0xFF7A5AF8）：群管理员标识色。
-    static let adminPurple = Color(hex: 0x7A5AF8)
-    /// 弹窗遮罩（Android Dialog 默认 scrim 约 35%）。
-    static let dialogScrim = Color.black.opacity(0.35)
-}
-
-extension OCFont {
-    static func regular(_ size: CGFloat) -> Font { .system(size: size, weight: .regular) }
-    static func medium(_ size: CGFloat) -> Font { .system(size: size, weight: .medium) }
-    static func semibold(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
-    static func bold(_ size: CGFloat) -> Font { .system(size: size, weight: .bold) }
-}
+// MARK: - 通讯录 / 群聊专用组件
+// 尺寸、字号、颜色全部对齐 Android `ui/screens/contacts/*` 与 `ui/components`：
+// 中间档字号走 OCFont.regular/medium/semibold/bold（见 Core/ThemeTokens.swift），
+// 颜色走 OCTheme.* 语义色，页面内不出现裸字号与裸色值。
 
 /// Android `CountBadge`：高 18、水平 5、10sp Medium、99+ 截断。
 struct OCContactBadge: View {
@@ -36,6 +23,13 @@ struct OCContactBadge: View {
             }
         }
     }
+}
+
+extension OCTheme {
+    /// Android `AdminPurple`（0xFF7A5AF8）：群管理员标识色。
+    static let adminPurple = Color(hex: 0x7A5AF8)
+    /// 弹窗遮罩（Android Dialog 默认 scrim 约 35%）。
+    static let dialogScrim = Color.black.opacity(0.35)
 }
 
 // MARK: - 分割线 / 卡片
@@ -229,13 +223,11 @@ struct OCFriendRow: View {
                         .ocNameStyle(vipLevel: user.effectiveVipLevel, pretty: user.isPretty)
                         .lineLimit(1)
                     if let premiumTag {
-                        OCTag(
-                            text: premiumTag,
-                            colors: user.isPretty
-                                ? [OCTheme.prettySoft, OCTheme.prettySoft]
-                                : [Color(hex: 0xF9D976), Color(hex: 0xE0A526)],
-                            textColor: user.isPretty ? OCTheme.pretty : .white
-                        )
+                        if user.isPretty {
+                            OCPrettyTag()
+                        } else {
+                            OCTag(text: premiumTag)
+                        }
                     }
                 }
                 HStack(spacing: 5) {
@@ -324,6 +316,20 @@ struct OCGroupChatRow: View {
         .frame(maxWidth: .infinity)
         .background(OCTheme.card)
         .contentShape(Rectangle())
+    }
+}
+
+/// Android `CompactPrettyBadge`：浅红底 + 红字 + 细描边的小写「靓」胶囊。
+struct OCPrettyTag: View {
+    var body: some View {
+        Text("靓")
+            .font(OCFont.bold(9))
+            .foregroundColor(OCTheme.pretty)
+            .padding(.horizontal, 5)
+            .frame(height: 14)
+            .background(OCTheme.prettySoft)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(OCTheme.prettyBadgeBorder, lineWidth: 0.6))
     }
 }
 

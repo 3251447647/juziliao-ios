@@ -136,7 +136,7 @@ struct FavoriteDetailView: View {
         if isImageLike {
             imageView
         } else if message.type == "voice" {
-            Text(message.previewText.isEmpty ? typeName : message.previewText)
+            Text(voiceText)
                 .font(.system(size: 15))
                 .foregroundColor(OCTheme.text)
             if let duration = message.duration, duration > 0 {
@@ -159,6 +159,11 @@ struct FavoriteDetailView: View {
                     .padding(.top, 6)
             }
         }
+    }
+
+    private var voiceText: String {
+        let value = plainText
+        return value.isEmpty ? typeName : value
     }
 
     private var isImageLike: Bool {

@@ -119,11 +119,7 @@ struct NewFriendsView: View {
                                     .ocNameStyle(vipLevel: user.effectiveVipLevel, pretty: user.isPretty)
                                     .lineLimit(1)
                                 if user.isPretty {
-                                    OCTag(
-                                        text: "靓",
-                                        colors: [OCTheme.prettySoft, OCTheme.prettySoft],
-                                        textColor: OCTheme.pretty
-                                    )
+                                    OCPrettyTag()
                                 } else if user.effectiveVipLevel > 0 {
                                     OCTag(text: "VIP\(user.effectiveVipLevel)")
                                 }

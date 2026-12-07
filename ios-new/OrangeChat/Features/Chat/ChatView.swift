@@ -333,7 +333,7 @@ struct ChatView: View {
     private var messageArea: some View {
         ZStack {
             if messages.isEmpty {
-                messagePlaceholder
+                messagePlaceholder()
             } else {
                 messageList
             }
@@ -344,7 +344,7 @@ struct ChatView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var messagePlaceholder: some View {
+    private func messagePlaceholder() -> some View {
         VStack(spacing: 12) {
             if let loadError {
                 OCErrorView(message: loadError) {

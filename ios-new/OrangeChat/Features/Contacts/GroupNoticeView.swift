@@ -3,6 +3,7 @@ import PhotosUI
 import UIKit
 
 /// 群公告：所有成员查看，群主 / 管理员编辑文字与图片。
+/// 版式对齐 `GroupNoticeScreen.kt`：卡片圆角 18、34 图标块、图片宫格间距 6。
 struct GroupNoticeView: View {
     @EnvironmentObject private var app: AppState
 
@@ -18,47 +19,80 @@ struct GroupNoticeView: View {
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var uploading = false
     @State private var saving = false
+    @State private var previewImage: String?
+
+    private let maxImages = 9
 
     private var meId: Int { app.me?.id ?? 0 }
     private var isManager: Bool { GroupAccess.isManager(detail, meId: meId) }
     private var group: Group { detail?.group ?? Group() }
     private var noticeImages: [String] { group.noticeImages ?? [] }
+    private var noticeText: String {
+        (group.notice ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    private var banned: Bool { group.isBanned }
 
     var body: some View {
         content
             .background(OCTheme.background)
-            .navigationTitle("群公告")
+            .navigationTitle(editing ? "编辑群公告" : "群公告")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar)
             .toolbar {
-                if isManager {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(editing ? "取消" : "编辑") {
-                            toggleEditing()
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if editing {
+                        Button(saving ? "保存中…" : "保存") {
+                            save()
                         }
-                        .font(.system(size: 15, weight: .medium))
-                        .disabled(uploading || saving)
+                        .font(OCFont.regular(15))
+                        .foregroundColor(OCTheme.orange)
+                        .disabled(saving || uploading)
+                    } else if isManager && !banned && detail != nil {
+                        Button("编辑") {
+                            startEdit()
+                        }
+                        .font(OCFont.regular(15))
+                        .foregroundColor(OCTheme.orange)
                     }
                 }
             }
-            .toolbar(.hidden, for: .tabBar)
             .task { await load() }
             .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
                 let changed = GroupEvents.groupId(from: note)
                 guard changed == 0 || changed == groupId else { return }
                 Task { await load(force: true) }
             }
+            .overlay {
+                if let previewImage {
+                    ZStack {
+                        Color.black.opacity(0.9)
+                            .ignoresSafeArea()
+                            .onTapGesture { self.previewImage = nil }
+                        AsyncImage(url: Endpoints.mediaURL(previewImage)) { phase in
+                            if let image = phase.image {
+                                image
+                                    .resizable()
+                                    .scaledToFit()
+                                    .padding(.horizontal, 12)
+                            } else {
+                                OCLoadingView()
+                            }
+                        }
+                    }
+                }
+            }
     }
 
     @ViewBuilder
     private var content: some View {
         if loading && detail == nil {
-            OCLoadingView(text: "正在加载群公告…")
+            OCLoadingView()
         } else if detail == nil {
             OCErrorView(message: errorText ?? "群公告加载失败") {
                 Task { await load(force: true) }
             }
         } else if editing {
-            editorScroll
+            editor
         } else {
             noticeScroll
         }
@@ -66,179 +100,205 @@ struct GroupNoticeView: View {
 
     private var noticeScroll: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                if noticeText.isEmpty && noticeImages.isEmpty {
-                    OCEmptyState(
-                        icon: "megaphone",
-                        title: "暂无群公告",
-                        subtitle: isManager ? "点击右上角「编辑」发布群公告" : "群主还没有发布公告"
-                    )
-                    .ocCardStyle()
-                } else {
-                    noticeCard
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 12)
+                noticeCard
+                Color.clear.frame(height: 18)
+            }
+            .padding(.horizontal, 14)
+        }
+        .refreshable { await load(force: true) }
+    }
+
+    private var noticeCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 9) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(OCTheme.orangeSoft)
+                    Image(systemName: "megaphone.fill")
+                        .font(OCFont.regular(18))
+                        .foregroundColor(OCTheme.orange)
                 }
+                .frame(width: 34, height: 34)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("群公告")
+                        .font(OCFont.semibold(15))
+                        .foregroundColor(OCTheme.text)
+                    if let updated = group.noticeUpdatedAt, updated > 0 {
+                        Text("更新于 \(TimeText.full(updated))")
+                            .font(OCFont.regular(10.5))
+                            .foregroundColor(OCTheme.secondaryText)
+                    }
+                }
+                Spacer(minLength: 8)
                 if isManager {
                     Button {
-                        toggleEditing()
+                        startEdit()
                     } label: {
-                        Text("编辑群公告")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(OCTheme.primary)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(OCTheme.primary.opacity(0.1))
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        Text("编辑")
+                            .font(OCFont.medium(12))
+                            .foregroundColor(OCTheme.orange)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(16)
-        }
-    }
 
-    private var noticeCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "megaphone.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(OCTheme.groupPretty)
-                Text("群公告")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(OCTheme.text)
-                Spacer(minLength: 8)
-                if let updated = group.noticeUpdatedAt, updated > 0 {
-                    Text("更新于 \(GroupDateText.day(updated))")
-                        .font(.system(size: 11))
-                        .foregroundColor(OCTheme.tertiaryText)
+            if noticeText.isEmpty && noticeImages.isEmpty {
+                Text("还没有群公告")
+                    .font(OCFont.regular(13))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.top, 12)
+            } else {
+                if !noticeText.isEmpty {
+                    Text(noticeText)
+                        .font(OCFont.regular(14))
+                        .foregroundColor(OCTheme.text)
+                        .lineSpacing(7)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
+                }
+                if !noticeImages.isEmpty {
+                    imageGrid(urls: noticeImages, editable: false)
+                        .padding(.top, 12)
                 }
             }
-            if !noticeText.isEmpty {
-                Text(noticeText)
-                    .font(.system(size: 15))
-                    .foregroundColor(OCTheme.text)
-                    .lineSpacing(5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if !noticeImages.isEmpty {
-                noticeImageGrid(urls: noticeImages, editable: false)
-            }
         }
-        .padding(16)
-        .ocCardStyle()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 16)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private var editorScroll: some View {
+    // MARK: 编辑
+
+    private var editor: some View {
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 12)
                 textEditorCard
                 imageEditorCard
-                OCPrimaryButton(
-                    title: saving ? "保存中…" : "保存公告",
-                    loading: saving,
-                    enabled: !saving && !uploading,
-                    action: save
-                )
+                    .padding(.top, 12)
+                Color.clear.frame(height: 24)
             }
-            .padding(16)
+            .padding(.horizontal, 14)
         }
     }
 
     private var textEditorCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
                 Text("公告内容")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText)
+                    .font(OCFont.medium(14))
+                    .foregroundColor(OCTheme.text)
                 Spacer(minLength: 8)
                 Text("\(draftText.count)/500")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
             }
             ZStack(alignment: .topLeading) {
                 if draftText.isEmpty {
-                    Text("发布群公告，通知所有成员…")
-                        .font(.system(size: 14))
-                        .foregroundColor(OCTheme.tertiaryText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 12)
+                    Text("输入群公告，支持链接与号码识别")
+                        .font(OCFont.regular(14))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.top, 14)
+                        .padding(.leading, 14)
                 }
                 TextEditor(text: $draftText)
-                    .font(.system(size: 14))
+                    .font(OCFont.regular(14))
                     .foregroundColor(OCTheme.text)
                     .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .frame(minHeight: 180)
+                    .frame(minHeight: 120, maxHeight: 280)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
                     .onChange(of: draftText) { value in
-                        if value.count > 500 {
-                            draftText = String(value.prefix(500))
-                        }
+                        if value.count > 500 { draftText = String(value.prefix(500)) }
                     }
             }
-            .background(OCTheme.fieldBackground)
-            .clipShape(RoundedRectangle(cornerRadius: OCTheme.fieldRadius, style: .continuous))
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: OCTheme.fieldRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(OCTheme.separator, lineWidth: 1)
             )
+            .padding(.top, 8)
         }
-        .padding(16)
-        .ocCardStyle()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var imageEditorCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
                 Text("公告图片")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText)
+                    .font(OCFont.medium(14))
+                    .foregroundColor(OCTheme.text)
                 Spacer(minLength: 8)
-                Text("\(draftImages.count)/9")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
+                Text("\(draftImages.count)/\(maxImages)")
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
             }
             if !draftImages.isEmpty {
-                noticeImageGrid(urls: draftImages, editable: true)
+                imageGrid(urls: draftImages, editable: true)
+                    .padding(.top, 10)
             }
-            if draftImages.count < 9 {
-                PhotosPicker(
-                    selection: $pickedItems,
-                    maxSelectionCount: max(1, 9 - draftImages.count),
-                    matching: .images
-                ) {
-                    HStack(spacing: 6) {
-                        if uploading {
-                            ProgressView().scaleEffect(0.7)
-                        } else {
-                            Image(systemName: "photo.badge.plus")
-                                .font(.system(size: 14, weight: .semibold))
+            if draftImages.count < maxImages {
+                HStack(spacing: 6) {
+                    PhotosPicker(
+                        selection: $pickedItems,
+                        maxSelectionCount: max(1, maxImages - draftImages.count),
+                        matching: .images
+                    ) {
+                        VStack(spacing: 4) {
+                            if uploading {
+                                ProgressView()
+                                    .scaleEffect(0.7)
+                            } else {
+                                Image(systemName: "photo.badge.plus")
+                                    .font(OCFont.regular(24))
+                                    .foregroundColor(OCTheme.orange)
+                                Text("添加图片")
+                                    .font(OCFont.regular(10))
+                                    .foregroundColor(OCTheme.orange)
+                            }
                         }
-                        Text(uploading ? "正在上传…" : "添加图片")
-                            .font(.system(size: 14, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 92)
+                        .background(OCTheme.orangeSoft)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .foregroundColor(OCTheme.primary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 42)
-                    .background(OCTheme.primary.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .buttonStyle(.plain)
+                    .disabled(uploading || saving)
+                    .onChange(of: pickedItems) { _ in
+                        uploadPicked()
+                    }
+                    Color.clear.frame(maxWidth: .infinity).frame(height: 92)
+                    Color.clear.frame(maxWidth: .infinity).frame(height: 92)
                 }
-                .buttonStyle(.plain)
-                .disabled(uploading || saving)
-                .onChange(of: pickedItems) { _ in
-                    uploadPicked()
-                }
+                .padding(.top, 10)
             }
         }
-        .padding(16)
-        .ocCardStyle()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    /// 图片网格：查看模式下仅展示，编辑模式下右上角可删除。
-    private func noticeImageGrid(urls: [String], editable: Bool) -> some View {
-        LazyVGrid(
-            columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
-            spacing: 8
-        ) {
+    /// 图片宫格：3 列、间距 6；查看模式下点击预览，编辑模式下右上角可删除。
+    private func imageGrid(urls: [String], editable: Bool) -> some View {
+        let columns = [
+            GridItem(.flexible(), spacing: 6),
+            GridItem(.flexible(), spacing: 6),
+            GridItem(.flexible(), spacing: 6)
+        ]
+        return LazyVGrid(columns: columns, spacing: 6) {
             ForEach(urls, id: \.self) { url in
                 ZStack(alignment: .topTrailing) {
                     AsyncImage(url: Endpoints.mediaURL(url)) { phase in
@@ -248,10 +308,10 @@ struct GroupNoticeView: View {
                                 .scaledToFill()
                         } else {
                             ZStack {
-                                OCTheme.fieldBackground
+                                OCTheme.separator
                                 Image(systemName: "photo")
-                                    .font(.system(size: 20))
-                                    .foregroundColor(OCTheme.tertiaryText)
+                                    .font(OCFont.regular(20))
+                                    .foregroundColor(OCTheme.secondaryText)
                             }
                         }
                     }
@@ -259,15 +319,23 @@ struct GroupNoticeView: View {
                     .frame(maxWidth: .infinity)
                     .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if !editable { previewImage = url }
+                    }
 
                     if editable {
                         Button {
-                            removeImage(url)
+                            draftImages.removeAll { $0 == url }
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 18))
-                                .foregroundColor(.white)
-                                .background(Circle().fill(Color.black.opacity(0.45)))
+                            ZStack {
+                                Circle()
+                                    .fill(Color.black.opacity(0.6))
+                                    .frame(width: 20, height: 20)
+                                Image(systemName: "xmark")
+                                    .font(OCFont.regular(12))
+                                    .foregroundColor(.white)
+                            }
                         }
                         .buttonStyle(.plain)
                         .padding(4)
@@ -277,25 +345,13 @@ struct GroupNoticeView: View {
         }
     }
 
-    private var noticeText: String {
-        (group.notice ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    // MARK: 业务
 
-    private func toggleEditing() {
-        guard isManager else { return }
-        if editing {
-            editing = false
-            pickedItems = []
-        } else {
-            draftText = group.notice ?? ""
-            draftImages = noticeImages
-            pickedItems = []
-            editing = true
-        }
-    }
-
-    private func removeImage(_ url: String) {
-        draftImages.removeAll { $0 == url }
+    private func startEdit() {
+        draftText = group.notice ?? ""
+        draftImages = noticeImages
+        pickedItems = []
+        editing = true
     }
 
     private func uploadPicked() {
@@ -305,7 +361,7 @@ struct GroupNoticeView: View {
         uploading = true
         Task {
             for item in items {
-                if draftImages.count >= 9 { break }
+                if draftImages.count >= maxImages { break }
                 if let data = try? await item.loadTransferable(type: Data.self),
                    let image = UIImage(data: data),
                    let normalized = ImageTool.normalized(image, maxDimension: 1600) {
@@ -327,14 +383,15 @@ struct GroupNoticeView: View {
         saving = true
         let body: APIClient.JSONBody = [
             "notice": draftText.trimmingCharacters(in: .whitespacesAndNewlines),
-            "noticeImages": draftImages
+            "noticeImages": draftImages.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
         ]
         Task {
             do {
                 _ = try await GroupService.update(groupId, body: body)
                 await load(force: true)
                 GroupEvents.changed(groupId)
-                app.showToast("群公告已保存")
+                app.showToast("群公告已更新")
                 editing = false
             } catch {
                 app.showToast(OCPageError.text(of: error))

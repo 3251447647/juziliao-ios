@@ -260,11 +260,14 @@ struct MomentImageGrid: View {
     var body: some View {
         let images = Array(urls.prefix(9))
         if images.count == 1 {
-            MomentImageThumb(url: images[0], corner: 12, heightRatio: 3.0 / 4.0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .containerRelativeFrame(.horizontal) { length, _ in length * 0.72 }
-                .contentShape(Rectangle())
-                .onTapGesture { onTap(0) }
+            GeometryReader { proxy in
+                MomentImageThumb(url: images[0], corner: 12, heightRatio: 3.0 / 4.0)
+                    .frame(width: proxy.size.width * 0.72, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { onTap(0) }
+            }
+            .aspectRatio(0.72 * 4.0 / 3.0, contentMode: .fit)
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else if images.count == 2 {
             GeometryReader { proxy in
                 let side = (proxy.size.width - 5) / 2

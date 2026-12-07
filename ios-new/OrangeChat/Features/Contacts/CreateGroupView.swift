@@ -347,11 +347,7 @@ struct CreateGroupView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
             .padding(.vertical, 9)
-            .background(
-                isSelected
-                    ? AnyView(OCTheme.creamDeep)
-                    : AnyView(option.enabled ? OCTheme.background : OCTheme.chipBg)
-            )
+            .background(cellBackground(isSelected: isSelected, enabled: option.enabled))
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -359,6 +355,11 @@ struct CreateGroupView: View {
             )
         }
         .buttonStyle(.plain)
+    }
+
+    private func cellBackground(isSelected: Bool, enabled: Bool) -> Color {
+        if isSelected { return OCTheme.creamDeep }
+        return enabled ? OCTheme.background : OCTheme.chipBg
     }
 
     // MARK: 已选成员

@@ -1,6 +1,9 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
-/// 编辑群资料：群头像、群名称、群简介与搜索开关（仅群主可保存）。
+/// 编辑群资料：群头像、群名称、群简介、可被搜索开关（仅群主可保存）。
+/// 版式对齐 `GroupEditScreen.kt`：卡片圆角 18、84 头像（圆角 24）、14 Medium 字段标题。
 struct GroupEditView: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
@@ -13,11 +16,13 @@ struct GroupEditView: View {
     @State private var loaded = false
 
     @State private var name = ""
+    @State private var nameError: String?
     @State private var descriptionText = ""
     @State private var avatarURL: String?
     @State private var searchable = true
     @State private var uploadingAvatar = false
     @State private var saving = false
+    @State private var pickedItem: PhotosPickerItem?
 
     private var meId: Int { app.me?.id ?? 0 }
     private var isOwner: Bool { GroupAccess.isOwner(detail, meId: meId) }
@@ -29,31 +34,46 @@ struct GroupEditView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .task { await load() }
+            .onChange(of: pickedItem) { _ in
+                uploadAvatar()
+            }
     }
 
     @ViewBuilder
     private var content: some View {
         if loading && detail == nil {
-            OCLoadingView(text: "正在加载群资料…")
+            OCLoadingView()
         } else if detail == nil {
             OCErrorView(message: errorText ?? "群资料加载失败") {
                 Task { await load(force: true) }
             }
         } else {
-            formScroll
+            form
         }
     }
 
-    private var formScroll: some View {
+    private var form: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 0) {
                 if !isOwner {
-                    readOnlyBanner
+                    Text("仅群主可以修改群头像、名称、简介与可被搜索状态，当前为只读查看。")
+                        .font(OCFont.regular(12))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineSpacing(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .background(OCTheme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .padding(.bottom, 12)
                 }
+
                 avatarCard
-                nameCard
-                descriptionCard
+                    .padding(.bottom, 12)
+                fieldsCard
+                    .padding(.bottom, 12)
                 searchCard
+
                 if isOwner {
                     OCPrimaryButton(
                         title: "保存",
@@ -61,118 +81,197 @@ struct GroupEditView: View {
                         enabled: !saving && !uploadingAvatar,
                         action: save
                     )
+                    .padding(.top, 20)
                 }
+                Color.clear.frame(height: 28)
             }
-            .padding(16)
+            .padding(.top, 14)
+            .padding(.horizontal, 14)
         }
-    }
-
-    private var readOnlyBanner: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 13, weight: .semibold))
-            Text("仅群主可以修改群头像、名称、简介与搜索设置，当前为只读查看。")
-                .font(.system(size: 12))
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-        }
-        .foregroundColor(OCTheme.secondaryText)
-        .padding(12)
-        .background(OCTheme.fieldBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var avatarCard: some View {
-        GroupAvatarField(
-            avatarURL: $avatarURL,
-            uploading: $uploadingAvatar,
-            name: name,
-            size: 88,
-            enabled: isOwner
-        )
+        VStack(spacing: 10) {
+            PhotosPicker(selection: $pickedItem, matching: .images) {
+                ZStack {
+                    OCAvatar(
+                        url: avatarURL,
+                        size: 84,
+                        corner: 24,
+                        name: name,
+                        isGroup: true
+                    )
+                    if uploadingAvatar {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .fill(Color.black.opacity(0.4))
+                            ProgressView()
+                                .scaleEffect(0.5)
+                                .tint(.white)
+                        }
+                        .frame(width: 84, height: 84)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(!isOwner || uploadingAvatar)
+
+            HStack(spacing: 5) {
+                Image(systemName: "photo.on.rectangle")
+                    .font(OCFont.regular(14))
+                    .foregroundColor(isOwner ? OCTheme.orange : OCTheme.secondaryText)
+                Text(uploadingAvatar ? "头像上传中…" : (isOwner ? "点击更换群头像" : "群头像"))
+                    .font(OCFont.regular(12))
+                    .foregroundColor(isOwner ? OCTheme.orange : OCTheme.secondaryText)
+            }
+        }
+        .frame(maxWidth: .infinity)
         .padding(.vertical, 20)
-        .ocCardStyle()
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
-    private var nameCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+    private var fieldsCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
                 Text("群名称")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText)
+                    .font(OCFont.medium(14))
+                    .foregroundColor(OCTheme.text)
                 Spacer(minLength: 8)
                 Text("\(name.count)/30")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
-            }
-            OCInputField(placeholder: "1-30 个字符", text: $name, submitLabel: .done)
-                .disabled(!isOwner)
-                .onChange(of: name) { value in
-                    if value.count > 30 { name = String(value.prefix(30)) }
-                }
-        }
-        .padding(16)
-        .ocCardStyle()
-    }
-
-    private var descriptionCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("群简介")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(OCFont.regular(11))
                     .foregroundColor(OCTheme.secondaryText)
+            }
+            field(
+                text: $name,
+                placeholder: "输入群名称",
+                isError: nameError != nil
+            )
+            .padding(.top, 8)
+            .onChange(of: name) { value in
+                if value.count > 30 { name = String(value.prefix(30)) }
+                nameError = nil
+            }
+            if let nameError {
+                Text(nameError)
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.danger)
+                    .padding(.top, 4)
+                    .padding(.leading, 4)
+            }
+
+            HStack(spacing: 0) {
+                Text("群简介")
+                    .font(OCFont.medium(14))
+                    .foregroundColor(OCTheme.text)
                 Spacer(minLength: 8)
                 Text("\(descriptionText.count)/200")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
             }
+            .padding(.top, 16)
+
             ZStack(alignment: .topLeading) {
                 if descriptionText.isEmpty {
-                    Text("介绍一下这个群（选填）")
-                        .font(.system(size: 14))
-                        .foregroundColor(OCTheme.tertiaryText)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 12)
+                    Text("介绍一下这个群吧")
+                        .font(OCFont.regular(14))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.top, 14)
+                        .padding(.leading, 14)
                 }
                 TextEditor(text: $descriptionText)
-                    .font(.system(size: 14))
+                    .font(OCFont.regular(15))
                     .foregroundColor(OCTheme.text)
                     .scrollContentBackground(.hidden)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .frame(minHeight: 120)
+                    .frame(minHeight: 74, maxHeight: 140)
                     .disabled(!isOwner)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
                     .onChange(of: descriptionText) { value in
                         if value.count > 200 {
                             descriptionText = String(value.prefix(200))
                         }
                     }
             }
-            .background(OCTheme.fieldBackground)
-            .clipShape(RoundedRectangle(cornerRadius: OCTheme.fieldRadius, style: .continuous))
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: OCTheme.fieldRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .stroke(OCTheme.separator, lineWidth: 1)
             )
+            .padding(.top, 8)
         }
-        .padding(16)
-        .ocCardStyle()
+        .padding(.horizontal, 16)
+        .padding(.vertical, 16)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func field(text: Binding<String>, placeholder: String, isError: Bool) -> some View {
+        TextField(placeholder, text: text)
+            .font(OCFont.regular(15))
+            .foregroundColor(isOwner ? OCTheme.text : OCTheme.secondaryText)
+            .disabled(!isOwner)
+            .padding(.horizontal, 14)
+            .frame(height: 48)
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(isError ? OCTheme.danger : OCTheme.separator, lineWidth: 1)
+            )
     }
 
     private var searchCard: some View {
-        OCSectionCard {
-            OCSettingRow(
-                icon: "magnifyingglass",
-                title: "允许被搜索",
-                subtitle: "关闭后该群不会出现在群搜索中",
-                showsChevron: false
-            ) {
-                Toggle("", isOn: $searchable)
-                    .labelsHidden()
-                    .tint(OCTheme.primary)
-                    .disabled(!isOwner)
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("可被搜索")
+                    .font(OCFont.medium(14))
+                    .foregroundColor(OCTheme.text)
+                Text(
+                    searchable
+                        ? "其他用户可通过群号或群名称搜索到该群"
+                        : "该群不会出现在群搜索和号码查找结果中"
+                )
+                .font(OCFont.regular(11))
+                .foregroundColor(OCTheme.secondaryText)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.vertical, 4)
+            Spacer(minLength: 0)
+            Toggle("", isOn: $searchable)
+                .labelsHidden()
+                .tint(OCTheme.orange)
+                .disabled(!isOwner)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    // MARK: 业务
+
+    private func uploadAvatar() {
+        guard isOwner, let item = pickedItem else {
+            pickedItem = nil
+            return
+        }
+        uploadingAvatar = true
+        Task {
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let image = UIImage(data: data),
+               let normalized = ImageTool.normalized(image, maxDimension: 800) {
+                do {
+                    avatarURL = try await APIClient.shared.uploadImage(normalized)
+                } catch {
+                    app.showToast(OCPageError.text(of: error))
+                }
+            } else {
+                app.showToast("读取头像失败")
+            }
+            pickedItem = nil
+            uploadingAvatar = false
         }
     }
 
@@ -205,14 +304,19 @@ struct GroupEditView: View {
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            app.showToast("请输入群名称")
+            nameError = "群名称不能为空"
             return
         }
         guard trimmed.count <= 30 else {
-            app.showToast("群名称最多 30 个字符")
+            nameError = "群名称最多 30 个字"
             return
         }
-        guard !saving, !uploadingAvatar else { return }
+        guard descriptionText.count <= 200 else {
+            app.showToast("群简介最多 200 个字")
+            return
+        }
+        guard isOwner, !saving else { return }
+        nameError = nil
         saving = true
         var body: APIClient.JSONBody = [
             "name": trimmed,
@@ -225,9 +329,9 @@ struct GroupEditView: View {
         Task {
             do {
                 _ = try await GroupService.update(groupId, body: body)
-                app.showToast("群资料已保存")
-                GroupEvents.changed(groupId)
                 await app.refreshConversations()
+                GroupEvents.changed(groupId)
+                app.showToast("群资料已更新")
                 dismiss()
             } catch {
                 app.showToast(OCPageError.text(of: error))

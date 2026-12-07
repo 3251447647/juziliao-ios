@@ -14,7 +14,7 @@ struct MeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 0) {
+            VStack(spacing: 0) {
                 MeHeroView(user: me, onQr: { showQr = true }, onEdit: { showEdit = true })
 
                 MeVipCardView(
@@ -83,15 +83,15 @@ struct MeView: View {
         .navigationTitle("我的")
         .refreshable { await app.refreshMe() }
         .task { await app.refreshMe() }
-        .navigationDestination(isPresented: $showWallet) { WalletView() }
-        .navigationDestination(isPresented: $showPrettyShop) { PrettyIdShopView() }
-        .navigationDestination(isPresented: $showVip) { VipShopView() }
-        .navigationDestination(isPresented: $showFavorites) { FavoritesView() }
-        .navigationDestination(isPresented: $showEdit) { EditProfileView() }
-        .navigationDestination(isPresented: $showPermissions) { PermissionsPrivacyView() }
-        .navigationDestination(isPresented: $showHelp) { HelpFeedbackView() }
-        .navigationDestination(isPresented: $showSettings) { SettingsView() }
-        .navigationDestination(isPresented: $showQr) { MyQRCodeView() }
+        .navigationDestination(isPresented: navWallet) { WalletView() }
+        .navigationDestination(isPresented: navPrettyShop) { PrettyIdShopView() }
+        .navigationDestination(isPresented: navVip) { VipShopView() }
+        .navigationDestination(isPresented: navFavorites) { FavoritesView() }
+        .navigationDestination(isPresented: navEdit) { EditProfileView() }
+        .navigationDestination(isPresented: navPermissions) { PermissionsPrivacyView() }
+        .navigationDestination(isPresented: navHelp) { HelpFeedbackView() }
+        .navigationDestination(isPresented: navSettings) { SettingsView() }
+        .navigationDestination(isPresented: navQr) { MyQRCodeView() }
         .overlay {
             if showAccountSwitch {
                 NavigationStack {
@@ -105,6 +105,16 @@ struct MeView: View {
             }
         }
     }
+
+    private var navWallet: Binding<Bool> { Binding(get: { showWallet }, set: { showWallet = $0 }) }
+    private var navPrettyShop: Binding<Bool> { Binding(get: { showPrettyShop }, set: { showPrettyShop = $0 }) }
+    private var navVip: Binding<Bool> { Binding(get: { showVip }, set: { showVip = $0 }) }
+    private var navFavorites: Binding<Bool> { Binding(get: { showFavorites }, set: { showFavorites = $0 }) }
+    private var navEdit: Binding<Bool> { Binding(get: { showEdit }, set: { showEdit = $0 }) }
+    private var navPermissions: Binding<Bool> { Binding(get: { showPermissions }, set: { showPermissions = $0 }) }
+    private var navHelp: Binding<Bool> { Binding(get: { showHelp }, set: { showHelp = $0 }) }
+    private var navSettings: Binding<Bool> { Binding(get: { showSettings }, set: { showSettings = $0 }) }
+    private var navQr: Binding<Bool> { Binding(get: { showQr }, set: { showQr = $0 }) }
 
     @State private var showWallet = false
     @State private var showPrettyShop = false
@@ -278,7 +288,7 @@ struct MeVipCardView: View {
     }
 
     var body: some View {
-        Group {
+        ZStack(alignment: .top) {
             if level > 0, user != nil {
                 activeCard
             } else {
@@ -337,7 +347,13 @@ struct MeVipCardView: View {
                         .foregroundColor(OCTheme.goldInk)
                         .padding(.horizontal, 14)
                         .frame(height: 30)
-                        .background(OCTheme.vipRenewPillGradient)
+                        .background(
+                            LinearGradient(
+                                colors: OCTheme.vipRenewPillColors,
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -355,7 +371,13 @@ struct MeVipCardView: View {
         .padding(.leading, 15)
         .padding(.trailing, 13)
         .padding(.top, 13)
-        .background(OCTheme.meVipCardGradient)
+        .background(
+            LinearGradient(
+                colors: OCTheme.meVipCardColors,
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -381,7 +403,13 @@ struct MeVipCardView: View {
                 Capsule()
                     .fill(OCTheme.card.opacity(0.13))
                 Capsule()
-                    .fill(OCTheme.vipProgressGradient)
+                    .fill(
+                        LinearGradient(
+                            colors: OCTheme.vipProgressColors,
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
                     .frame(width: max(0, proxy.size.width * progress))
             }
         }
@@ -434,7 +462,13 @@ struct MeVipCardView: View {
             }
             .padding(.horizontal, 15)
             .padding(.vertical, 15)
-            .background(OCTheme.goldOpenCardGradient)
+            .background(
+                LinearGradient(
+                    colors: OCTheme.goldOpenCardColors,
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)

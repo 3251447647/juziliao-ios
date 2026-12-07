@@ -90,6 +90,10 @@ enum OCTheme {
     static let vipNameLv3 = Color(hex: 0xC0392B)
     static let vipNameLv4 = Color(hex: 0x8A6A00)
 
+    /// 兼容旧代码 / 其他代理新增的命名（别名，语义与 Android 一一对应）。
+    static let white = Color.white
+    static let black = Color.black
+
     // MARK: 兼容别名（旧名 → Android 语义）
 
     static var primary: Color { orange }
@@ -214,6 +218,7 @@ enum OCTheme {
     static let meSignatureInk = Color(hex: 0x98683C)
     static let meSignatureLine = Color(hex: 0xB97A3C)
     /// 我的页会员卡暗金渐变（比 VipCardGradient 略亮）
+    static let meVipCardColors = [Color(hex: 0x2C2115), Color(hex: 0x3C2B15), Color(hex: 0x1F1912)]
     static let meVipCardGradient = LinearGradient(
         colors: [Color(hex: 0x2C2115), Color(hex: 0x3C2B15), Color(hex: 0x1F1912)],
         startPoint: .topLeading,
@@ -222,6 +227,7 @@ enum OCTheme {
     /// 我的页卡片投影（暖色半透明）
     static let meCardShadow = Color(hex: 0xC89654)
     /// 未开通会员卡渐变
+    static let goldOpenCardColors = [Color(hex: 0xFFEDC4), Color(hex: 0xFFD58C), Color(hex: 0xFFC163)]
     static let goldOpenCardGradient = LinearGradient(
         colors: [Color(hex: 0xFFEDC4), Color(hex: 0xFFD58C), Color(hex: 0xFFC163)],
         startPoint: .topLeading,
@@ -232,11 +238,13 @@ enum OCTheme {
     static let vipCardSub = Color(hex: 0xE7D6B4)
     static let vipCardChipText = Color(hex: 0xF1E3C7)
     static let goldInk = Color(hex: 0x5B3B00)
+    static let vipRenewPillColors = [Color(hex: 0xFFE9B2), Color(hex: 0xFFF0BF), Color(hex: 0xDCA027)]
     static let vipRenewPillGradient = LinearGradient(
         colors: [Color(hex: 0xFFE9B2), Color(hex: 0xF0BF4F), Color(hex: 0xDCA027)],
         startPoint: .leading,
         endPoint: .trailing
     )
+    static let vipProgressColors = [Color(hex: 0xFFF0BE), Color(hex: 0xF3C65B), Color(hex: 0xD9A21B)]
     static let vipProgressGradient = LinearGradient(
         colors: [Color(hex: 0xFFF0BE), Color(hex: 0xF3C65B), Color(hex: 0xD9A21B)],
         startPoint: .leading,
@@ -273,7 +281,7 @@ enum OCTheme {
     // MARK: 媒体查看
 
     /// 图片查看器顶栏图标：深色主题下用白色，浅色下用卡片白
-    static let viewerChrome = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF)
+    static let viewerChrome = Color.white
     /// 媒体查看页整屏底色
     static let viewerCanvas = Color.black
     /// 半透明黑色浮层（保存按钮 / 顶栏 / 播放按钮底）
@@ -346,18 +354,18 @@ enum OCTheme {
 
     static func vipName(_ level: Int) -> Color {
         switch level {
-        case 4...: return vipNameLv4
-        case 3: return vipNameLv3
-        case 2: return vipNameLv2
-        case 1: return vipNameLv1
-        default: return nickname
+        case 4...: return OCTheme.vipNameLv4
+        case 3: return OCTheme.vipNameLv3
+        case 2: return OCTheme.vipNameLv2
+        case 1: return OCTheme.vipNameLv1
+        default: return OCTheme.nickname
         }
     }
 
     /// 靓号红色优先于会员色，与 Android 一致。
     static func nicknameColor(vipLevel: Int, pretty: Bool, fallback: Color = OCTheme.text) -> Color {
-        if pretty { return pretty }
-        if vipLevel > 0 { return vipName(vipLevel) }
+        if pretty { return OCTheme.pretty }
+        if vipLevel > 0 { return OCTheme.vipName(vipLevel) }
         return fallback
     }
 
@@ -434,10 +442,13 @@ enum OCFont {
     static let titleNav = Font.system(size: 17, weight: .semibold)
     /// 18 Semibold
     static let titleLargeCompact = Font.system(size: 18, weight: .semibold)
-    /// 字体函数：任意字号 + 字重（仅供主题层内部与极少数需要精确像素的数值使用）
-    static func custom(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight)
-    }
+    /// 字重辅助：页面里需要 Android 的精确 sp（11.5 / 12.5 / 17 等）时用这个，
+    /// 避免直接写 `Font.system(size:)` 裸字号。参数就是 Kotlin 源码里的 sp 值。
+    static func regular(_ size: CGFloat) -> Font { .system(size: size, weight: .regular) }
+    static func medium(_ size: CGFloat) -> Font { .system(size: size, weight: .medium) }
+    static func semibold(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
+    static func bold(_ size: CGFloat) -> Font { .system(size: size, weight: .bold) }
+    static func heavy(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy) }
 }
 
 /// 行高常量（SwiftUI 用 lineSpacing 表达，等于行高 - 字号）

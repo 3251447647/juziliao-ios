@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// 通讯录分组详情：展示分组好友，可进入多选管理成员（整体替换）。
+/// 通讯录分组详情：groupId 为 nil 时展示「我的好友」全量列表；自建分组可进入多选管理成员。
+/// 版式对齐 `ContactGroupDetailScreen.kt`：好友行 48 头像（圆角 14）、分割线左缩进 76。
 struct ContactGroupDetailView: View {
     @EnvironmentObject private var app: AppState
-    @Environment(\.dismiss) private var dismiss
 
     /// nil 表示「我的好友」虚拟分组，只读。
     let groupId: Int?
@@ -27,8 +27,9 @@ struct ContactGroupDetailView: View {
     private var title: String {
         if isVirtual { return "我的好友" }
         let value = group?.displayName ?? initialName
-        return value.isEmpty ? "分组详情" : value
+        return value.isEmpty ? "分组" : value
     }
+    private var missingGroup: Bool { !isVirtual && loaded && group == nil }
 
     private var friends: [Friend] {
         let all = app.friends.sorted { $0.displayName < $1.displayName }
@@ -45,151 +46,206 @@ struct ContactGroupDetailView: View {
         isVirtual ? friends : friends.filter { memberIds.contains($0.user.id) }
     }
 
-    private var missingGroup: Bool {
-        !isVirtual && loaded && group == nil
-    }
-
     var body: some View {
         content
-            .background(OCTheme.background)
+            .background(OCTheme.card)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar)
             .toolbar {
                 if !isVirtual && !missingGroup {
                     ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(managing ? (saving ? "保存中…" : "保存") : "管理") {
-                            handleToolbar()
+                        if managing {
+                            Button(saving ? "保存中…" : "保存") {
+                                saveMembers()
+                            }
+                            .font(OCFont.semibold(13))
+                            .foregroundColor(OCTheme.orange)
+                            .disabled(saving)
+                        } else if group != nil {
+                            Button("管理成员") {
+                                selected = memberIds
+                                managing = true
+                            }
+                            .font(OCFont.regular(13))
+                            .foregroundColor(OCTheme.orange)
                         }
-                        .font(.system(size: 15, weight: .medium))
-                        .disabled(saving)
                     }
                 }
             }
-            .toolbar(.hidden, for: .tabBar)
-            .searchable(
-                text: $keyword,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "搜索好友"
-            )
             .task { await load() }
     }
 
     @ViewBuilder
     private var content: some View {
         if loading && !loaded {
-            OCLoadingView(text: "正在加载分组…")
+            OCLoadingView()
         } else if missingGroup {
             OCErrorView(message: errorText ?? "分组不存在或已被删除") {
                 Task { await load(force: true) }
             }
+        } else if managing {
+            memberPicker
         } else {
             friendList
         }
     }
 
     private var friendList: some View {
-        List {
-            Section {
+        ScrollView {
+            LazyVStack(spacing: 0) {
                 if visibleFriends.isEmpty {
-                    OCEmptyState(
-                        icon: "person.2",
-                        title: isVirtual ? "还没有好友" : "分组内还没有好友",
-                        subtitle: isVirtual ? "去通讯录添加好友" : "点击右上角「管理」添加好友"
-                    )
+                    if isVirtual {
+                        OCEmptyStateLink(
+                            icon: "person.2",
+                            title: "还没有好友",
+                            hint: "添加好友后可以分组管理",
+                            actionTitle: "添加好友"
+                        ) {
+                            AddFriendView()
+                        }
+                        .padding(.top, 40)
+                    } else {
+                        OCContactsEmpty(
+                            icon: "person.2",
+                            title: "分组里还没有好友",
+                            hint: "点右上角「管理成员」把好友加入分组"
+                        )
+                        .padding(.top, 40)
+                    }
                 } else {
                     ForEach(visibleFriends) { friend in
-                        friendRow(friend)
-                            .listRowInsets(EdgeInsets())
+                        NavigationLink {
+                            UserProfileView(userId: friend.user.id)
+                        } label: {
+                            OCFriendRow(user: friend.user, name: friend.displayName)
+                        }
+                        .buttonStyle(.plain)
+                        OCRowDivider(inset: 76)
                     }
-                }
-            } header: {
-                HStack {
-                    Text("\(visibleFriends.count) 位好友")
-                    Spacer(minLength: 8)
-                    if managing {
-                        Text("已选 \(selected.count) 人")
-                            .foregroundColor(OCTheme.primary)
-                    }
+                    Color.clear.frame(height: 16)
                 }
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(OCTheme.background)
         .refreshable { await load(force: true) }
     }
 
-    @ViewBuilder
-    private func friendRow(_ friend: Friend) -> some View {
-        if managing {
-            Button {
-                toggle(friend.user.id)
-            } label: {
-                rowContent(friend, checked: selected.contains(friend.user.id))
+    private var memberPicker: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Text("已选 \(selected.count) 人")
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText)
+                Spacer(minLength: 8)
+                Button("全选") {
+                    selected = Set(friends.map { $0.user.id })
+                }
+                .font(OCFont.regular(12))
+                .foregroundColor(OCTheme.orange)
+                .padding(.horizontal, 8)
+
+                Button("清空") {
+                    selected = []
+                }
+                .font(OCFont.regular(12))
+                .foregroundColor(OCTheme.secondaryText)
+                .padding(.horizontal, 8)
             }
-            .buttonStyle(.plain)
-        } else {
-            NavigationLink {
-                UserProfileView(userId: friend.user.id)
-            } label: {
-                rowContent(friend, checked: nil)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(OCTheme.card)
+            OCRowDivider(inset: 0)
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(OCFont.regular(18))
+                    .foregroundColor(OCTheme.secondaryText)
+                ZStack(alignment: .leading) {
+                    if keyword.isEmpty {
+                        Text("搜索昵称或橘子号")
+                            .font(OCFont.regular(14))
+                            .foregroundColor(OCTheme.secondaryText)
+                    }
+                    TextField("", text: $keyword)
+                        .font(OCFont.regular(14))
+                        .foregroundColor(OCTheme.text)
+                        .autocorrectionDisabled(true)
+                        .textInputAutocapitalization(.never)
+                }
             }
-            .listRowInsets(EdgeInsets())
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+
+            if friends.isEmpty {
+                Text(visibleFriends.isEmpty ? "还没有好友" : "没有找到匹配的好友")
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.vertical, 32)
+                Spacer(minLength: 0)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(friends) { friend in
+                            pickerRow(friend)
+                            OCRowDivider(inset: 56)
+                        }
+                        Color.clear.frame(height: 16)
+                    }
+                }
+            }
         }
     }
 
-    private func rowContent(_ friend: Friend, checked: Bool?) -> some View {
-        HStack(spacing: 12) {
-            OCAvatar(
-                url: friend.user.avatar,
-                size: 44,
-                name: friend.user.displayName,
-                vipLevel: friend.user.effectiveVipLevel,
-                pretty: friend.user.isPretty
-            )
-            VStack(alignment: .leading, spacing: 3) {
-                Text(friend.displayName)
-                    .font(.system(size: 15, weight: .medium))
-                    .ocNameStyle(
-                        vipLevel: friend.user.effectiveVipLevel,
-                        pretty: friend.user.isPretty
-                    )
-                    .lineLimit(1)
-                if !friend.user.orangeNumber.isEmpty {
+    private func pickerRow(_ friend: Friend) -> some View {
+        let checked = selected.contains(friend.user.id)
+        return Button {
+            if checked {
+                selected.remove(friend.user.id)
+            } else {
+                selected.insert(friend.user.id)
+            }
+        } label: {
+            HStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(checked ? OCTheme.orange : Color.clear)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .stroke(checked ? OCTheme.orange : OCTheme.secondaryText, lineWidth: 1.5)
+                    if checked {
+                        Image(systemName: "checkmark")
+                            .font(OCFont.bold(12))
+                            .foregroundColor(.white)
+                    }
+                }
+                .frame(width: 20, height: 20)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(friend.displayName)
+                        .font(OCFont.regular(15))
+                        .foregroundColor(OCTheme.text)
+                        .lineLimit(1)
                     Text("橘子号 \(friend.user.orangeNumber)")
-                        .font(.system(size: 12))
+                        .font(OCFont.regular(11))
                         .foregroundColor(OCTheme.secondaryText)
                         .lineLimit(1)
                 }
+                Spacer(minLength: 8)
+                OCAvatar(url: friend.user.avatar, size: 36, corner: 10, name: friend.displayName)
             }
-            Spacer(minLength: 8)
-            if let checked {
-                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22))
-                    .foregroundColor(checked ? OCTheme.primary : OCTheme.tertiaryText)
-            }
+            .padding(.leading, 4)
+            .padding(.trailing, 14)
+            .padding(.vertical, 10)
+            .background(OCTheme.card)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 16)
-        .frame(minHeight: 62)
-        .contentShape(Rectangle())
+        .buttonStyle(.plain)
     }
 
-    private func handleToolbar() {
-        if managing {
-            saveMembers()
-        } else {
-            selected = memberIds
-            managing = true
-        }
-    }
-
-    private func toggle(_ userId: Int) {
-        if selected.contains(userId) {
-            selected.remove(userId)
-        } else {
-            selected.insert(userId)
-        }
-    }
+    // MARK: 业务
 
     private func saveMembers() {
         guard let group, !saving else { return }
@@ -204,7 +260,7 @@ struct ContactGroupDetailView: View {
                     groups.append(updated)
                 }
                 managing = false
-                app.showToast("分组已更新")
+                app.showToast("已更新分组，共 \(updated.memberIds.count) 人")
             } catch {
                 app.showToast(OCPageError.text(of: error))
             }
@@ -218,11 +274,9 @@ struct ContactGroupDetailView: View {
         do {
             if let groupId, groupId > 0 {
                 groups = try await GroupService.contactGroups()
-                if !groups.contains(where: { $0.id == groupId }) {
-                    errorText = "分组不存在或已被删除"
-                } else {
-                    errorText = nil
-                }
+                errorText = groups.contains(where: { $0.id == groupId })
+                    ? nil
+                    : "分组不存在或已被删除"
             }
             await app.refreshFriends()
             loaded = true

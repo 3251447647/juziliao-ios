@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// 搜索群聊：按群名 / 群号查找，已加入的进入群资料，未加入的进入申请页。
+/// 搜索群聊：按群名 / 群号查找，入群申请走 `GroupApplyScreen.kt` 对应行为（申请 / 直接加入）。
+/// Android 无独立搜索页，版式沿用通讯录行：44 头像（圆角 12）+ 15 标题 + 11 副标题。
 struct GroupSearchView: View {
     @EnvironmentObject private var app: AppState
 
@@ -17,148 +18,133 @@ struct GroupSearchView: View {
     }
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("搜索群聊")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .searchable(
-                text: $keyword,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "搜索群名称或群号"
-            )
-            .onSubmit(of: .search) {
-                Task { await search() }
-            }
-            .task(id: keyword) {
-                let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else {
-                    results = []
-                    searched = false
-                    errorText = nil
-                    loading = false
-                    return
+        VStack(spacing: 0) {
+            searchBar
+            content
+        }
+        .background(OCTheme.background)
+        .navigationTitle("搜索群聊")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .task(id: keyword) {
+            await debouncedSearch()
+        }
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(OCFont.regular(18))
+                .foregroundColor(OCTheme.secondaryText)
+            ZStack(alignment: .leading) {
+                if keyword.isEmpty {
+                    Text("搜索群名称或群号")
+                        .font(OCFont.regular(14))
+                        .foregroundColor(OCTheme.secondaryText)
                 }
-                do {
-                    try await Task.sleep(nanoseconds: 350_000_000)
-                } catch {
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                await search()
+                TextField("", text: $keyword)
+                    .font(OCFont.regular(14))
+                    .foregroundColor(OCTheme.text)
+                    .autocorrectionDisabled(true)
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
             }
+            if !keyword.isEmpty {
+                Button {
+                    keyword = ""
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(OCFont.regular(16))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     @ViewBuilder
     private var content: some View {
         if loading && results.isEmpty {
-            OCLoadingView(text: "正在搜索群聊…")
+            OCLoadingView()
+                .frame(maxHeight: .infinity)
         } else if let errorText {
             OCErrorView(message: errorText) {
                 Task { await search() }
             }
+            .frame(maxHeight: .infinity)
         } else if keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             myGroupList
         } else if searched && results.isEmpty {
-            OCEmptyState(
+            OCContactsEmpty(
                 icon: "magnifyingglass",
                 title: "没有找到相关群聊",
-                subtitle: "试试完整的群名称或群号"
+                hint: "试试完整的群名称或群号"
             )
+            .frame(maxHeight: .infinity)
         } else {
             resultList
         }
     }
 
     private var myGroupList: some View {
-        List {
-            if myGroups.isEmpty {
-                Section {
-                    OCEmptyState(
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if myGroups.isEmpty {
+                    OCContactsEmpty(
                         icon: "person.3",
                         title: "还没有加入群聊",
-                        subtitle: "在上方输入群名称或群号搜索"
+                        hint: "在上方输入群名称或群号搜索"
                     )
-                }
-            } else {
-                Section {
+                    .padding(.top, 40)
+                } else {
+                    OCListHeaderRow(title: "我加入的群聊（\(myGroups.count)）")
                     ForEach(myGroups) { conversation in
                         if let groupId = conversation.groupId, groupId > 0 {
                             NavigationLink {
                                 GroupProfileView(groupId: groupId)
                             } label: {
-                                HStack(spacing: 12) {
-                                    OCAvatar(
-                                        url: conversation.avatar,
-                                        size: 44,
-                                        corner: 12,
-                                        name: conversation.displayTitle,
-                                        isGroup: true
-                                    )
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(conversation.displayTitle)
-                                            .font(.system(size: 15, weight: .medium))
-                                            .foregroundColor(OCTheme.text)
-                                            .lineLimit(1)
-                                        Text("\(GroupText.memberCount(conversation.memberCount ?? 0)) · 已加入")
-                                            .font(.system(size: 11))
-                                            .foregroundColor(OCTheme.secondaryText)
-                                    }
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(OCTheme.tertiaryText)
-                                }
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 62)
+                                OCGroupChatRow(conversation: conversation, showsChevron: true)
                             }
-                            .listRowInsets(EdgeInsets())
+                            .buttonStyle(.plain)
+                            OCRowDivider(inset: 76)
                         }
                     }
-                } header: {
-                    Text("我加入的群聊")
                 }
             }
+            .padding(.top, 8)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(OCTheme.background)
     }
 
     private var resultList: some View {
-        List {
-            Section {
-                ForEach(results) { item in
-                    resultRow(item)
-                        .listRowInsets(EdgeInsets())
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                for (index, item) in results.enumerated() {
+                    NavigationLink {
+                        if item.isMember {
+                            GroupProfileView(groupId: item.id)
+                        } else {
+                            GroupApplyView(groupId: item.id, initialPending: item.requestPending)
+                        }
+                    } label: {
+                        rowContent(item)
+                    }
+                    .buttonStyle(.plain)
+                    if index < results.count - 1 {
+                        OCRowDivider(inset: 72)
+                    }
                 }
-            } header: {
-                Text("搜索结果")
+                Color.clear.frame(height: 16)
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(OCTheme.background)
         .refreshable { await search() }
-    }
-
-    @ViewBuilder
-    private func resultRow(_ item: GroupSearchItem) -> some View {
-        if item.isMember {
-            NavigationLink {
-                GroupProfileView(groupId: item.id)
-            } label: {
-                rowContent(item)
-            }
-            .buttonStyle(.plain)
-        } else {
-            NavigationLink {
-                GroupApplyView(groupId: item.id, initialPending: item.requestPending)
-            } label: {
-                rowContent(item)
-            }
-            .buttonStyle(.plain)
-        }
     }
 
     private func rowContent(_ item: GroupSearchItem) -> some View {
@@ -168,18 +154,19 @@ struct GroupSearchView: View {
                 size: 44,
                 corner: 12,
                 name: item.displayName,
-                isGroup: true
+                isGroup: true,
+                pretty: !item.prettyId.isEmpty
             )
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     Text(item.displayName)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(OCTheme.text)
+                        .font(OCFont.medium(15))
+                        .foregroundColor(!item.prettyId.isEmpty ? OCTheme.groupPretty : OCTheme.text)
                         .lineLimit(1)
                     if item.banned {
                         GroupRoleTag(title: "已封禁", color: OCTheme.danger)
                     } else if item.isMember {
-                        GroupRoleTag(title: "已加入", color: OCTheme.primary)
+                        GroupRoleTag(title: "已加入", color: OCTheme.orange)
                     } else if item.requestPending {
                         GroupRoleTag(title: "待审核", color: OCTheme.warning)
                     }
@@ -188,23 +175,44 @@ struct GroupSearchView: View {
                     if !item.displayNo.isEmpty {
                         Text("群号 \(item.displayNo)")
                     }
-                    Text(GroupText.memberCount(item.memberCount))
+                    Text("\(item.memberCount) 人")
                 }
-                .font(.system(size: 11))
+                .font(OCFont.regular(11))
                 .foregroundColor(OCTheme.secondaryText)
                 if !item.notice.isEmpty {
                     Text(item.notice.replacingOccurrences(of: "\n", with: " "))
-                        .font(.system(size: 11))
-                        .foregroundColor(OCTheme.tertiaryText)
+                        .font(OCFont.regular(11))
+                        .foregroundColor(OCTheme.secondaryText.opacity(0.8))
                         .lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(OCFont.regular(17))
+                .foregroundColor(OCTheme.secondaryText)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .frame(minHeight: 66)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
+    }
+
+    private func debouncedSearch() async {
+        let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            results = []
+            searched = false
+            errorText = nil
+            loading = false
+            return
+        }
+        do {
+            try await Task.sleep(nanoseconds: 350_000_000)
+        } catch {
+            return
+        }
+        guard !Task.isCancelled else { return }
+        await search()
     }
 
     private func search() async {

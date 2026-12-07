@@ -371,7 +371,7 @@ struct MomentsCoverView: View {
     private var coverLayer: some View {
         if cover.isEmpty {
             ZStack {
-                OCTheme.momentCoverGradient
+                Rectangle().fill(OCTheme.momentCoverGradient)
                 GeometryReader { proxy in
                     let width = proxy.size.width
                     let height = proxy.size.height
@@ -391,7 +391,7 @@ struct MomentsCoverView: View {
                     if let image = phase.image {
                         image.resizable().scaledToFill()
                     } else {
-                        OCTheme.momentCoverGradient
+                        Rectangle().fill(OCTheme.momentCoverGradient)
                     }
                 }
                 LinearGradient(

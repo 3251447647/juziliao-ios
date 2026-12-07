@@ -305,8 +305,9 @@ struct GroupPreviewResponse: Decodable {
 
     var limitReached: Bool { memberLimitExceeded || ownerVipExpired }
 
+    /// 申请页展示的成员上限：优先 preview 的 effectiveMemberLimit，否则回落到群字段。
     var displayLimit: Int {
-        effectiveMemberLimit > 0 ? effectiveMemberLimit : (group.effectiveMemberLimitValue)
+        effectiveMemberLimit > 0 ? effectiveMemberLimit : group.effectiveMemberLimitValue
     }
 }
 
@@ -700,19 +701,19 @@ enum GroupDateText {
 
 // MARK: - 小组件
 
-/// 群主 / 管理员角色标签。
+/// 群主 / 管理员角色标签（对齐 Android `RoleBadge`：圆角 6、9sp 粗体）。
 struct GroupRoleTag: View {
     let title: String
     var color: Color = OCTheme.primary
 
     var body: some View {
         Text(title)
-            .font(.system(size: 10, weight: .semibold))
+            .font(OCFont.bold(9))
             .foregroundColor(color)
-            .padding(.horizontal, 6)
-            .frame(height: 18)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
             .background(color.opacity(0.12))
-            .clipShape(Capsule())
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -759,7 +760,7 @@ struct GroupAvatarField: View {
                             ProgressView().scaleEffect(0.6).tint(.white)
                         } else {
                             Image(systemName: "camera.fill")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(OCFont.semibold(12))
                                 .foregroundColor(.white)
                         }
                     }
@@ -770,7 +771,7 @@ struct GroupAvatarField: View {
             .disabled(!enabled || uploading)
 
             Text(uploading ? "头像上传中…" : (enabled ? "点击更换群头像" : "仅群主可修改群头像"))
-                .font(.system(size: 12))
+                .font(OCFont.regular(12))
                 .foregroundColor(OCTheme.secondaryText)
         }
         .frame(maxWidth: .infinity)

@@ -823,7 +823,7 @@ struct RechargeQRCodeView: View {
     var size: CGFloat = 170
 
     var body: some View {
-        Group {
+        SwiftUI.Group {
             if let image = Self.make(text) {
                 Image(uiImage: image)
                     .interpolation(.none)

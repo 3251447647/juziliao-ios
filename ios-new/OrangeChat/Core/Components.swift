@@ -536,7 +536,7 @@ struct OCDivider: View {
     }
 }
 
-/// 会员 / 靓号文字徽章（渐变小胶囊）。
+/// 会员 / 靓号文字徽章（统一走 9sp 粗体胶囊，配色由调用方给）。
 struct OCTag: View {
     let text: String
     var colors: [Color] = [Color(hex: 0xF9D976), Color(hex: 0xE0A526)]

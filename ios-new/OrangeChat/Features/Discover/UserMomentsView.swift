@@ -89,7 +89,7 @@ struct UserMomentsView: View {
     private var hero: some View {
         VStack(spacing: 0) {
             ZStack {
-                OCTheme.profileCoverGradient
+                Rectangle().fill(OCTheme.profileCoverGradient)
                 if let cover = user?.momentCover, !cover.isEmpty {
                     AsyncImage(url: Endpoints.mediaURL(cover)) { phase in
                         if let image = phase.image {

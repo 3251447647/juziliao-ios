@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// 申请加群：未加入的用户查看群资料并提交进群申请 / 直接加入。
+/// 版式对齐 `GroupApplyScreen.kt`：主卡圆角 16、72 头像（圆角 20）、简介 10 圆角浅底块。
 struct GroupApplyView: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
@@ -14,17 +15,14 @@ struct GroupApplyView: View {
     @State private var pending = false
     @State private var applying = false
     @State private var joining = false
-    @State private var showApplyAlert = false
-    @State private var applyMessage = ""
+    @State private var showApplyDialog = false
 
     private var group: Group { preview?.group ?? Group() }
     private var banned: Bool { preview?.banned ?? group.isBanned }
     private var limitReached: Bool { preview?.limitReached ?? false }
     private var needApproval: Bool { preview?.group.joinApprovalRequired ?? true }
-    private var displayName: String {
-        let value = group.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? "群聊" : value
-    }
+    private var displayName: String { group.displayName }
+    private var prettyNumber: String { group.hasPretty ? group.prettyNumber : "" }
 
     var body: some View {
         content
@@ -33,22 +31,31 @@ struct GroupApplyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .task {
-                pending = initialPending
+                pending = initialPending || (preview?.requestPending ?? false)
                 await load()
             }
-            .alert("申请加入群聊", isPresented: $showApplyAlert) {
-                TextField("附言（选填）", text: $applyMessage)
-                Button("取消", role: .cancel) { applyMessage = "" }
-                Button("发送申请") { apply() }
-            } message: {
-                Text("群主或管理员审核通过后即可加入群聊。")
+            .overlay {
+                if showApplyDialog {
+                    OCInputOverlay(
+                        title: "申请加入群聊",
+                        placeholder: "填写申请留言",
+                        initialValue: "我想加入群聊",
+                        confirmText: "发送申请",
+                        maxLength: 100,
+                        onConfirm: { message in
+                            showApplyDialog = false
+                            apply(message)
+                        },
+                        onDismiss: { showApplyDialog = false }
+                    )
+                }
             }
     }
 
     @ViewBuilder
     private var content: some View {
         if loading && preview == nil {
-            OCLoadingView(text: "正在加载群资料…")
+            OCLoadingView()
         } else if preview == nil {
             OCErrorView(message: errorText ?? "群资料加载失败") {
                 Task { await load(force: true) }
@@ -60,10 +67,11 @@ struct GroupApplyView: View {
 
     private var applyScroll: some View {
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: 0) {
                 if banned {
                     banner(
-                        text: "群聊已被封禁" + (banText.isEmpty ? "" : "：\(banText)"),
+                        text: "群聊已被封禁："
+                            + (banReason.isEmpty ? "违反社区规范" : banReason),
                         danger: true
                     )
                 }
@@ -71,102 +79,113 @@ struct GroupApplyView: View {
                     banner(text: limitText, danger: false)
                 }
                 headerCard
-                actionArea
+                    .padding(14)
             }
-            .padding(16)
         }
     }
 
-    private var banText: String {
+    private var banReason: String {
         let value = (preview?.banReason ?? group.banReason ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return value
     }
 
+    private var displayCount: Int {
+        preview?.memberCount ?? group.memberCount ?? 0
+    }
+
+    private var displayLimit: Int {
+        preview?.displayLimit ?? group.effectiveMemberLimitValue
+    }
+
     private var limitText: String {
-        let limit = preview?.displayLimit ?? group.effectiveMemberLimitValue
-        let count = preview?.memberCount ?? group.memberCount ?? 0
-        if limit > 0 {
-            return "群人数已达上限（\(count)/\(limit)），暂时无法加入"
+        if displayLimit > 0 {
+            return "群主会员已到期，群人数已达上限（\(displayCount)/\(displayLimit)）"
         }
-        return "群人数已达上限，暂时无法加入"
+        return "群主会员已到期，群人数已达上限"
     }
 
     private func banner(text: String, danger: Bool) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: danger
-                  ? "exclamationmark.triangle.fill"
-                  : "person.3.fill")
-                .font(.system(size: 14, weight: .semibold))
-            Text(text)
-                .font(.system(size: 12))
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-        }
-        .foregroundColor(danger ? OCTheme.danger : OCTheme.warning)
-        .padding(12)
-        .background(danger ? OCTheme.dangerSoftFill : OCTheme.gold.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        Text(text)
+            .font(OCFont.regular(11.5))
+            .foregroundColor(danger ? OCTheme.danger : OCTheme.orangeDeep)
+            .lineSpacing(5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(danger ? OCTheme.danger.opacity(0.1) : OCTheme.orangeSoft)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
     }
 
     private var headerCard: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             OCAvatar(
                 url: group.avatar,
-                size: 84,
-                corner: 24,
+                size: 72,
+                corner: 20,
                 name: displayName,
-                isGroup: true
+                isGroup: true,
+                pretty: group.hasPretty
             )
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Text(displayName)
-                    .font(.system(size: 19, weight: .semibold))
-                    .foregroundColor(OCTheme.text)
+                    .font(OCFont.bold(18))
+                    .foregroundColor(group.hasPretty ? OCTheme.groupPretty : OCTheme.text)
                     .lineLimit(1)
                 if group.hasPretty {
-                    OCTag(text: "靓号", colors: [OCTheme.groupPretty, OCTheme.groupPretty])
+                    OCGroupPrettyTag()
                 }
             }
-            HStack(spacing: 10) {
-                if let no = group.groupNo, !no.isEmpty {
-                    Text("群号 \(no)")
-                }
-                Text("·")
-                Text(GroupText.memberCount(preview?.memberCount ?? group.memberCount ?? 0))
-            }
-            .font(.system(size: 12))
+            .padding(.top, 12)
+
+            Text(
+                displayLimit > 0
+                    ? "\(displayCount) 位成员 / 上限 \(displayLimit)"
+                    : "\(displayCount) 位成员"
+            )
+            .font(OCFont.regular(12))
             .foregroundColor(OCTheme.secondaryText)
+            .padding(.top, 6)
 
-            if !descriptionText.isEmpty {
-                Text(descriptionText)
-                    .font(.system(size: 13))
+            Text(descriptionText)
+                .font(OCFont.regular(12))
+                .foregroundColor(
+                    descriptionText == "暂无群简介"
+                        ? OCTheme.secondaryText.opacity(0.7)
+                        : OCTheme.text
+                )
+                .lineSpacing(5)
+                .lineLimit(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(OCTheme.background)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.top, 14)
+
+            actionArea
+                .padding(.top, 18)
+
+            HStack(spacing: 5) {
+                Image(systemName: "person.badge.plus")
+                    .font(OCFont.regular(14))
+                    .foregroundColor(OCTheme.orange)
+                Text(needApproval ? "申请通过后即可查看群聊与群成员" : "加入后即可查看群聊与群成员")
+                    .font(OCFont.regular(11))
                     .foregroundColor(OCTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
             }
-
-            if needApproval {
-                HStack(spacing: 5) {
-                    Image(systemName: "person.badge.shield.checkmark")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text("该群开启了进群验证")
-                        .font(.system(size: 11))
-                }
-                .foregroundColor(OCTheme.secondaryText)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(OCTheme.fieldBackground)
-                .clipShape(Capsule())
-            }
+            .padding(.top, 8)
         }
+        .padding(20)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 22)
-        .padding(.horizontal, 16)
-        .ocCardStyle()
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var descriptionText: String {
-        (group.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (group.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? "暂无群简介" : value
     }
 
     @ViewBuilder
@@ -174,23 +193,21 @@ struct GroupApplyView: View {
         if banned {
             disabledButton("群聊已被封禁")
         } else if limitReached {
-            disabledButton("群人数已满")
+            disabledButton("群人数已达上限，暂时无法加入")
         } else if pending {
-            VStack(spacing: 8) {
-                disabledButton("已提交申请，等待处理")
-                Text("群主或管理员处理后会收到通知")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.secondaryText)
-            }
+            disabledButton("等待群主或管理员验证")
         } else if needApproval {
             OCPrimaryButton(
-                title: "申请加入",
+                title: "申请加入群聊",
                 loading: applying,
                 enabled: !applying
             ) {
-                applyMessage = ""
-                showApplyAlert = true
+                showApplyDialog = true
             }
+            Text("该群需要验证，申请通过后即可加入")
+                .font(OCFont.regular(11))
+                .foregroundColor(OCTheme.secondaryText)
+                .padding(.top, 8)
         } else {
             OCPrimaryButton(
                 title: "加入群聊",
@@ -198,28 +215,32 @@ struct GroupApplyView: View {
                 enabled: !joining,
                 action: joinDirectly
             )
+            Text("该群无需验证，点击即可加入")
+                .font(OCFont.regular(11))
+                .foregroundColor(OCTheme.secondaryText)
+                .padding(.top, 8)
         }
     }
 
     private func disabledButton(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 16, weight: .semibold))
+            .font(OCFont.regular(15))
             .foregroundColor(OCTheme.secondaryText)
             .frame(maxWidth: .infinity)
-            .frame(height: 48)
-            .background(OCTheme.fieldBackground)
+            .frame(height: 50)
+            .background(OCTheme.background)
             .clipShape(Capsule())
     }
 
-    private func apply() {
+    // MARK: 业务
+
+    private func apply(_ message: String) {
         guard !applying, !pending else { return }
         applying = true
-        let message = applyMessage
         Task {
             do {
                 _ = try await GroupService.requestJoin(groupId, message: message)
                 pending = true
-                showApplyAlert = false
                 app.showToast("申请已发送，等待群主或管理员处理")
             } catch {
                 handle(error: error)
@@ -238,6 +259,7 @@ struct GroupApplyView: View {
                     app.upsertConversation(conversation)
                 }
                 await app.refreshConversations()
+                GroupEvents.changed(groupId)
                 app.showToast("已加入群聊")
                 dismiss()
             } catch {
@@ -275,7 +297,11 @@ struct GroupApplyView: View {
         if !force, preview != nil { return }
         if preview == nil { loading = true }
         do {
-            preview = try await GroupService.preview(groupId)
+            let value: GroupPreviewResponse = try await GroupService.preview(groupId)
+            preview = value
+            if value.requestPending {
+                pending = true
+            }
             errorText = nil
         } catch {
             if preview == nil {

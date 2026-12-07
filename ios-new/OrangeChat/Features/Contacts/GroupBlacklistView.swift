@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// 群黑名单：仅群主 / 管理员可见，支持查看原因与移出黑名单。
+/// 群黑名单：仅群主 / 管理员可见，支持查看原因与移出。
+/// 版式对齐 `GroupBlacklistScreen.kt`：卡片圆角 16、46 圆形头像、列表内边距 14/12。
 struct GroupBlacklistView: View {
     @EnvironmentObject private var app: AppState
 
     let groupId: Int
 
     @State private var entries: [GroupBlacklistEntry] = []
+    @State private var loaded = false
     @State private var loading = true
     @State private var errorText: String?
     @State private var removingId: Int?
@@ -24,118 +26,133 @@ struct GroupBlacklistView: View {
                 guard changed == 0 || changed == groupId else { return }
                 Task { await load(force: true) }
             }
-            .confirmationDialog(
-                "移出黑名单",
-                isPresented: Binding(
-                    get: { target != nil },
-                    set: { if !$0 { target = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                Button("移出黑名单") {
-                    if let entry = target { remove(entry) }
+            .overlay {
+                if let target {
+                    OCConfirmOverlay(
+                        title: "移出黑名单",
+                        message: "确定将「\(target.displayName)」移出黑名单吗？移出后对方可以重新申请入群。",
+                        confirmText: "移出",
+                        danger: true,
+                        onConfirm: {
+                            self.target = nil
+                            remove(target)
+                        },
+                        onDismiss: { self.target = nil }
+                    )
                 }
-                Button("取消", role: .cancel) { target = nil }
-            } message: {
-                Text("移出后该成员可以重新申请加入群聊。")
             }
     }
 
     @ViewBuilder
     private var content: some View {
-        if loading && entries.isEmpty {
-            OCLoadingView(text: "正在加载黑名单…")
+        if loading && !loaded {
+            OCLoadingView()
         } else if let errorText, entries.isEmpty {
             OCErrorView(message: errorText) {
                 Task { await load(force: true) }
             }
         } else if entries.isEmpty {
-            OCEmptyState(
-                icon: "hand.raised",
-                title: "黑名单为空",
-                subtitle: "被拉黑并移出的成员会显示在这里"
-            )
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle()
+                        .fill(OCTheme.card)
+                        .frame(width: 64, height: 64)
+                    Image(systemName: "hand.raised.fill")
+                        .font(OCFont.regular(30))
+                        .foregroundColor(OCTheme.secondaryText.opacity(0.6))
+                }
+                Text("黑名单为空")
+                    .font(OCFont.medium(15))
+                    .foregroundColor(OCTheme.text)
+                    .padding(.top, 14)
+                Text("被拉黑并移出群聊的成员会显示在这里")
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.top, 5)
+            }
+            .padding(.top, 72)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             entryList
         }
     }
 
     private var entryList: some View {
-        List {
-            Section {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                Text("共 \(entries.count) 人。被拉黑的成员会被移出群聊，且无法重新申请入群。")
+                    .font(OCFont.regular(11.5))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineSpacing(5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 4)
+                Color.clear.frame(height: 8)
                 ForEach(entries) { entry in
                     entryRow(entry)
-                        .listRowInsets(EdgeInsets())
+                        .padding(.bottom, 8)
                 }
-            } header: {
-                Text("共 \(entries.count) 人")
+                Color.clear.frame(height: 16)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(OCTheme.background)
         .refreshable { await load(force: true) }
     }
 
     private func entryRow(_ entry: GroupBlacklistEntry) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             OCAvatar(
                 url: entry.avatar,
-                size: 44,
+                size: 46,
+                corner: 23,
                 name: entry.displayName,
                 vipLevel: entry.vipLevel,
                 pretty: entry.prettyId
             )
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Text(entry.displayName)
-                        .font(.system(size: 15, weight: .medium))
-                        .ocNameStyle(vipLevel: entry.vipLevel, pretty: entry.prettyId)
-                        .lineLimit(1)
-                    if entry.prettyId {
-                        GroupRoleTag(title: "靓号", color: OCTheme.pretty)
-                    }
-                }
-                if !entry.orangeId.isEmpty {
-                    Text("橘子号 \(entry.orangeId)")
-                        .font(.system(size: 11))
-                        .foregroundColor(OCTheme.secondaryText)
-                }
-                if !entry.reason.isEmpty {
-                    Text("原因：\(entry.reason)")
-                        .font(.system(size: 11))
-                        .foregroundColor(OCTheme.secondaryText)
-                        .lineLimit(1)
-                }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(entry.displayName)
+                    .font(OCFont.medium(14.5))
+                    .ocNameStyle(vipLevel: entry.vipLevel, pretty: entry.prettyId)
+                    .lineLimit(1)
+                Text(
+                    entry.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "未填写原因"
+                        : "原因：\(entry.reason)"
+                )
+                .font(OCFont.regular(11.5))
+                .foregroundColor(OCTheme.secondaryText)
+                .lineLimit(2)
+                .padding(.top, 3)
                 if entry.createdAt > 0 {
-                    Text("拉黑于 \(GroupDateText.day(entry.createdAt))")
-                        .font(.system(size: 10))
-                        .foregroundColor(OCTheme.tertiaryText)
+                    Text(TimeText.full(entry.createdAt))
+                        .font(OCFont.regular(10.5))
+                        .foregroundColor(OCTheme.secondaryText.opacity(0.8))
+                        .padding(.top, 2)
                 }
             }
             Spacer(minLength: 8)
             Button {
                 target = entry
             } label: {
-                Text(removingId == entry.userId ? "处理中…" : "移出")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(OCTheme.primary)
-                    .padding(.horizontal, 12)
-                    .frame(height: 30)
-                    .background(OCTheme.primary.opacity(0.1))
-                    .clipShape(Capsule())
+                Text(removingId == entry.userId ? "处理中" : "移出黑名单")
+                    .font(OCFont.medium(12))
+                    .foregroundColor(removingId == nil ? OCTheme.orange : OCTheme.secondaryText)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(removingId != nil)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .contentShape(Rectangle())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func remove(_ entry: GroupBlacklistEntry) {
         guard removingId == nil else { return }
-        target = nil
         removingId = entry.userId
         Task {
             do {
@@ -151,14 +168,15 @@ struct GroupBlacklistView: View {
     }
 
     private func load(force: Bool = false) async {
-        if !force, !entries.isEmpty { return }
-        if entries.isEmpty { loading = true }
+        if !force, loaded { return }
+        if !loaded { loading = true }
         do {
             entries = try await GroupService.blacklist(groupId)
             errorText = nil
         } catch {
             errorText = OCPageError.text(of: error)
         }
+        loaded = true
         loading = false
     }
 }
