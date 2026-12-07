@@ -18,7 +18,6 @@ struct ChatScreen: View {
     @State private var errorText: String?
     @State private var input = ""
     @State private var sending = false
-    @State private var showInfo = false
     @FocusState private var inputFocused: Bool
 
     private var myId: Int { app.me?.id ?? 0 }
@@ -40,11 +39,6 @@ struct ChatScreen: View {
             guard let message = note.userInfo?["message"] as? Message,
                   message.conversationId == conversation.id else { return }
             append(message)
-        }
-        .sheet(isPresented: $showInfo) {
-            NavigationStack {
-                ChatInfoView(conversation: conversation)
-            }
         }
     }
 
@@ -80,10 +74,10 @@ struct ChatScreen: View {
             Spacer(minLength: 0)
 
             Button {
-                showInfo = true
+                Task { await loadInitial() }
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 17, weight: .medium))
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundColor(OCTheme.text)
                     .frame(width: 36, height: 36)
             }
