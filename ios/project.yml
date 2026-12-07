@@ -28,12 +28,16 @@ targets:
           - "Resources/Info.plist"
     dependencies:
       - package: LiveKit
+      # PhotosPicker / UTType 依赖；缺失会导致 dyld 找不到符号、启动即闪退。
+      - sdk: UniformTypeIdentifiers.framework
+      - sdk: PhotosUI.framework
+      - sdk: Photos.framework
     settings:
       base:
         PRODUCT_NAME: OrangeChat
         PRODUCT_BUNDLE_IDENTIFIER: cn.juziliao.chat.ios
-        MARKETING_VERSION: "3.3.1"
-        CURRENT_PROJECT_VERSION: "67"
+        MARKETING_VERSION: "3.3.2"
+        CURRENT_PROJECT_VERSION: "68"
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
