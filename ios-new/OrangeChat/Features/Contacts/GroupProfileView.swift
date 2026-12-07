@@ -267,17 +267,10 @@ struct GroupProfileView: View {
             } else if let stats = detail?.memberStats {
                 statLine(label: "最近发言", value: "\(stats.activeCount) 人")
                 if stats.male + stats.female + stats.unknown > 0 {
-                    var genderParts: [String] = []
-                    if stats.male > 0 { genderParts.append("男 \(stats.male)") }
-                    if stats.female > 0 { genderParts.append("女 \(stats.female)") }
-                    if stats.unknown > 0 { genderParts.append("未知 \(stats.unknown)") }
-                    statLine(label: "性别分布", value: genderParts.joined(separator: " · "))
+                    statLine(label: "性别分布", value: genderLine(stats))
                 }
                 if !stats.regions.isEmpty {
-                    statLine(
-                        label: "地区",
-                        value: stats.regions.prefix(4).map { "\($0.name) \($0.count)" }.joined(separator: " · ")
-                    )
+                    statLine(label: "地区", value: regionLine(stats))
                 }
             } else {
                 Text("暂无成员统计")
@@ -293,6 +286,18 @@ struct GroupProfileView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
+    }
+
+    private func genderLine(_ stats: GroupMemberStats) -> String {
+        var parts: [String] = []
+        if stats.male > 0 { parts.append("男 \(stats.male)") }
+        if stats.female > 0 { parts.append("女 \(stats.female)") }
+        if stats.unknown > 0 { parts.append("未知 \(stats.unknown)") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func regionLine(_ stats: GroupMemberStats) -> String {
+        stats.regions.prefix(4).map { "\($0.name) \($0.count)" }.joined(separator: " · ")
     }
 
     private func statLine(label: String, value: String) -> some View {

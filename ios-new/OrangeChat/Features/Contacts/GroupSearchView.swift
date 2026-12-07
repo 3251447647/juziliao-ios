@@ -126,7 +126,7 @@ struct GroupSearchView: View {
     private var resultList: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                for (index, item) in results.enumerated() {
+                ForEach(Array(results.enumerated()), id: \.offset) { index, item in
                     NavigationLink {
                         if item.isMember {
                             GroupProfileView(groupId: item.id)

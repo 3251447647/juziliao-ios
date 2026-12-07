@@ -400,6 +400,7 @@ struct GroupManageView: View {
                 OCSectionLabel(title: "聊天设置")
                 OCCardBox {
                     OCManageSwitchRow(
+                        icon: "pin.fill",
                         title: "置顶聊天",
                         subtitle: (conversation?.isPinned ?? false)
                             ? "已置顶在会话列表顶部"
@@ -408,8 +409,7 @@ struct GroupManageView: View {
                             get: { conversation?.isPinned ?? false },
                             set: { value in setPinned(value) }
                         ),
-                        enabled: conversation != nil,
-                        icon: "pin.fill"
+                        enabled: conversation != nil
                     )
                     OCRowDivider(inset: 0)
                     OCManageSwitchRow(

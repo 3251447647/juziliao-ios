@@ -31,7 +31,7 @@ struct GroupApplyView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .tabBar)
             .task {
-                pending = initialPending || (preview?.requestPending ?? false)
+                pending = initialPending
                 await load()
             }
             .overlay {
@@ -299,9 +299,6 @@ struct GroupApplyView: View {
         do {
             let value: GroupPreviewResponse = try await GroupService.preview(groupId)
             preview = value
-            if value.requestPending {
-                pending = true
-            }
             errorText = nil
         } catch {
             if preview == nil {

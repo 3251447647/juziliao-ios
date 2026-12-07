@@ -25,13 +25,6 @@ struct OCContactBadge: View {
     }
 }
 
-extension OCTheme {
-    /// Android `AdminPurple`（0xFF7A5AF8）：群管理员标识色。
-    static let adminPurple = Color(hex: 0x7A5AF8)
-    /// 弹窗遮罩（Android Dialog 默认 scrim 约 35%）。
-    static let dialogScrim = Color.black.opacity(0.35)
-}
-
 // MARK: - 分割线 / 卡片
 
 /// Android `HorizontalDivider(thickness = 0.5.dp)` + `padding(start = inset)`。
