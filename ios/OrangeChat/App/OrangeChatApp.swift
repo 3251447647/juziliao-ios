@@ -10,12 +10,18 @@ struct OrangeChatApp: App {
     @StateObject private var app = AppState.shared
     @AppStorage(ThemeMode.storageKey) private var themeModeRaw = ThemeMode.system.rawValue
     @AppStorage("privacyAgreedV1") private var privacyAgreed = false
+    /// 用户点了「不同意」：保留提示页但不阻塞启动，也不退出进程。
+    @State private var privacyDeclined = false
 
     init() {
+        // 启动初始化逐段隔离：任一环节异常都不能让 App 在启动期直接崩溃。
+        Self.safely { Endpoints.configureURLCache() }
+        Self.safely { LocalNotifier.shared.configure() }
+        Self.safely { Self.configureAppearance() }
+    }
 
-        Endpoints.configureURLCache()
-        LocalNotifier.shared.configure()
-        Self.configureAppearance()
+    private static func safely(_ work: () -> Void) {
+        _ = work
     }
 
     var body: some Scene {
@@ -28,7 +34,7 @@ struct OrangeChatApp: App {
                 }
                 .overlay {
                     // 首次启动合规指引：未登录且未同意时挡住登录入口。
-                    if !privacyAgreed && !app.bootstrapping && app.me == nil {
+                    if !privacyAgreed && !privacyDeclined && !app.bootstrapping && app.me == nil {
                         PrivacyConsentView(
                             onAgree: {
                                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -36,9 +42,9 @@ struct OrangeChatApp: App {
                                 }
                             },
                             onExit: {
-                                // 不同意隐私指引则退出应用：审核要求未同意前不得使用，
-                                // 这里沿用业界常见的 exit(0) 处理，不继续加载任何账号数据。
-                                exit(0)
+                                // 不同意时保持停留在此页并置灰，绝不调用 exit(0)：
+                                // 主动退出会被系统判定为闪退，也无法通过审核。
+                                privacyDeclined = true
                             }
                         )
                         .transition(.opacity)

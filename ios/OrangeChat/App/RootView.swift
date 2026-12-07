@@ -104,7 +104,8 @@ struct RootView: View {
     /// 通知授权说明只弹一次；已授权/已拒绝则直接记下，不再打扰。
     private func evaluateNotificationPrompt() async {
         guard !app.bootstrapping, app.me != nil, !notificationPromptShown else { return }
-        let status = await LocalNotifier.shared.authorizationStatus()
+        // 通知权限查询失败时直接跳过提示，不能影响主界面。
+        let status = await LocalNotifier.shared.authorizationStatusSafe()
         guard app.me != nil else { return }
         if status == .notDetermined {
             withAnimation(.easeInOut(duration: 0.2)) {
