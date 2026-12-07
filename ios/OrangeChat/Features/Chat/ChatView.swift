@@ -541,7 +541,7 @@ struct ChatView: View {
     private func separatorText(current: Message, previous: Message?) -> String? {
         guard current.createdAt > 0 else { return nil }
         guard let previous else { return TimeText.messageSeparator(current.createdAt) }
-        let gap = current.createdAt - previous.createdAt
+        let gap = current.createdAt.subtractingReportingOverflow(previous.createdAt).partialValue
         let sameDay = Calendar.current.isDate(
             TimeText.date(current.createdAt),
             inSameDayAs: TimeText.date(previous.createdAt)
