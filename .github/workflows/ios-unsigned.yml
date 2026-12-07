@@ -87,7 +87,7 @@ jobs:
           set -euo pipefail
           APP=$(find ios/build/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -1)
           if [ -z "$APP" ]; then echo "未找到 .app"; exit 1; fi
-          echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "APP=$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")" >> "$GITHUB_ENV"
           EXP=$(/usr/libexec/PlistBuddy -c "Print CFBundleExecutable" "$APP/Info.plist")
           BIN="$APP/$EXP"
           if [ ! -f "$BIN" ]; then echo "缺少可执行文件"; exit 1; fi
