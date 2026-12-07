@@ -367,9 +367,23 @@ struct GlobalSearchView: View {
         groups = (try? groupOutcome.get()) ?? []
         messageHits = Array(((try? messageOutcome.get()) ?? []).prefix(20))
 
-        if let failure = userOutcome.failure ?? groupOutcome.failure ?? messageOutcome.failure,
-           users.isEmpty, groups.isEmpty, messageHits.isEmpty {
-            errorText = OCPageError.text(of: failure)
+        if users.isEmpty, groups.isEmpty, messageHits.isEmpty {
+            let failure: Error?
+            switch userOutcome {
+            case .failure(let error): failure = error
+            case .success:
+                switch groupOutcome {
+                case .failure(let error): failure = error
+                case .success:
+                    switch messageOutcome {
+                    case .failure(let error): failure = error
+                    case .success: failure = nil
+                    }
+                }
+            }
+            if let failure {
+                errorText = OCPageError.text(of: failure)
+            }
         }
         searched = true
         loading = false
