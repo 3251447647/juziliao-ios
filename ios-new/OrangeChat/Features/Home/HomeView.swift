@@ -85,8 +85,15 @@ struct HomeView: View {
 
     var body: some View {
         content
-            .navigationDestination(item: $router.conversationId) { id in
-                ChatView(conversationId: id)
+            .navigationDestination(
+                isPresented: Binding(
+                    get: { router.conversationId != nil },
+                    set: { if !$0 { router.conversationId = nil } }
+                )
+            ) {
+                if let id = router.conversationId {
+                    ChatView(conversationId: id)
+                }
             }
             .background(OCTheme.background.ignoresSafeArea())
             .navigationTitle("橘子聊")
