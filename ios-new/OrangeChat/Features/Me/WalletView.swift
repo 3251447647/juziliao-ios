@@ -10,15 +10,9 @@ struct WalletView: View {
     @State private var loadingMore = false
     @State private var hasMore = false
     @State private var errorText: String?
-    @State private var showRecharge = false
     @State private var showWithdraw = false
 
     private let pageSize = 20
-
-    private var rechargeEnabled: Bool {
-        let config = app.publicConfig
-        return (config?.walletRechargeEnabled ?? false) && (config?.recharge?.enabled ?? false)
-    }
 
     private var withdrawEnabled: Bool {
         app.publicConfig?.walletWithdrawEnabled ?? false
@@ -43,12 +37,8 @@ struct WalletView: View {
         .toolbar(.hidden, for: .tabBar)
         .refreshable { await loadFirstPage() }
         .task { await loadFirstPage() }
-        .sheet(isPresented: $showRecharge) {
-            RechargeSheet { newCoins in
-                showRecharge = false
-                if let newCoins { applyCoins(newCoins) }
-                Task { await loadFirstPage() }
-            }
+        .onChange(of: app.me?.coins) { value in
+            if let value { coins = max(0, value) }
         }
         .sheet(isPresented: $showWithdraw) {
             WithdrawSheet(coins: coins, minAmount: minWithdraw) {
@@ -83,12 +73,8 @@ struct WalletView: View {
 
     private var actionButtons: some View {
         HStack(spacing: 10) {
-            Button {
-                if rechargeEnabled {
-                    showRecharge = true
-                } else {
-                    app.showToast("充值功能暂未开放")
-                }
+            NavigationLink {
+                RechargeView()
             } label: {
                 Text("充值")
                     .font(.system(size: 15, weight: .semibold))
@@ -253,118 +239,6 @@ struct WalletTransactionsPage: Decodable {
     }
 }
 
-/// 充值：按服务端兑换比例估算到账橘子币，实际到账以订单为准。
-private struct RechargeSheet: View {
-    @EnvironmentObject private var app: AppState
-    let onFinish: (Int?) -> Void
-
-    @State private var amountText = ""
-    @State private var submitting = false
-    @State private var hint: String?
-
-    private var options: RechargeOptions? { app.publicConfig?.recharge }
-
-    private var fen: Int {
-        let yuan = Double(amountText) ?? 0
-        return Int((yuan * 100).rounded())
-    }
-
-    private var estimateCoins: Int {
-        let rate = options?.coinRate ?? 0
-        return Int((Double(fen) * rate).rounded())
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("充值金额（元）")
-                        .font(.system(size: 13))
-                        .foregroundColor(OCTheme.secondaryText)
-                    OCInputField(placeholder: "请输入金额", text: $amountText, keyboard: .decimalPad)
-                        .onChange(of: amountText) { value in
-                            let filtered = value.filter { $0.isNumber || $0 == "." }
-                            if filtered != value { amountText = filtered }
-                        }
-                    HStack(spacing: 10) {
-                        ForEach([10, 30, 50, 100], id: \.self) { yuan in
-                            Button {
-                                amountText = "\(yuan)"
-                            } label: {
-                                Text("\(yuan) 元")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(OCTheme.primary)
-                                    .padding(.horizontal, 12)
-                                    .frame(height: 32)
-                                    .background(OCTheme.primary.opacity(0.1))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    Text(estimateText)
-                        .font(.system(size: 12))
-                        .foregroundColor(OCTheme.secondaryText)
-                    if let hint {
-                        Text(hint)
-                            .font(.system(size: 12))
-                            .foregroundColor(OCTheme.danger)
-                    }
-                    OCPrimaryButton(title: "确认充值", loading: submitting, enabled: !submitting && fen > 0, action: submit)
-                }
-                .padding(20)
-            }
-            .background(OCTheme.background)
-            .navigationTitle("充值")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("取消") { onFinish(nil) }
-                        .disabled(submitting)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private var estimateText: String {
-        guard let options else { return "充值比例暂未配置" }
-        if fen <= 0 { return "1 元可获得约 \(String(format: "%.0f", options.coinRate)) 橘子币" }
-        return "预计到账 \(Formatters.coins(estimateCoins)) 橘子币"
-    }
-
-    private func submit() {
-        guard !submitting else { return }
-        guard let options else {
-            hint = "充值功能暂未开放"
-            return
-        }
-        if options.minFen > 0, fen < options.minFen {
-            hint = "最低充值 \(String(format: "%.2f", Double(options.minFen) / 100)) 元"
-            return
-        }
-        if options.maxFen > 0, fen > options.maxFen {
-            hint = "最高充值 \(String(format: "%.2f", Double(options.maxFen) / 100)) 元"
-            return
-        }
-        hint = nil
-        submitting = true
-        Task {
-            do {
-                var body: APIClient.JSONBody = ["amountFen": fen]
-                if options.channels.wechat { body["channel"] = "wechat" }
-                let _: EmptyResponse = try await APIClient.shared.post("/wallet/recharge", body: body)
-                app.showToast("充值订单已创建，到账后余额自动更新")
-                submitting = false
-                onFinish(nil)
-            } catch {
-                hint = OCPageError.text(of: error)
-                submitting = false
-            }
-        }
-    }
-}
-
 /// 提现：填写金额与收款信息，需支付密码。
 private struct WithdrawSheet: View {
     @EnvironmentObject private var app: AppState
@@ -381,18 +255,27 @@ private struct WithdrawSheet: View {
     @State private var errorText: String?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text("可提现余额")
-                            .font(.system(size: 13))
-                            .foregroundColor(OCTheme.secondaryText)
-                        Spacer(minLength: 8)
-                        Text("\(Formatters.coins(coins)) 橘子币")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundColor(OCTheme.text)
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("提现")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(OCTheme.text)
+                    Spacer(minLength: 8)
+                    Button("取消") { onFinish() }
+                        .font(.system(size: 14))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .disabled(submitting)
+                }
+                HStack {
+                    Text("可提现余额")
+                        .font(.system(size: 13))
+                        .foregroundColor(OCTheme.secondaryText)
+                    Spacer(minLength: 8)
+                    Text("\(Formatters.coins(coins)) 橘子币")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(OCTheme.text)
+                }
                     OCInputField(placeholder: "提现金额（橘子币）", text: $amountText, keyboard: .numberPad)
                         .onChange(of: amountText) { value in
                             let digits = String(value.filter { $0.isNumber }.prefix(9))
@@ -419,18 +302,9 @@ private struct WithdrawSheet: View {
                         .foregroundColor(OCTheme.tertiaryText)
                     OCPrimaryButton(title: "提交申请", loading: submitting, enabled: !submitting, action: submit)
                 }
-                .padding(20)
-            }
-            .background(OCTheme.background)
-            .navigationTitle("提现")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("取消") { onFinish() }
-                        .disabled(submitting)
-                }
-            }
+            .padding(20)
         }
+        .background(OCTheme.background)
         .presentationDetents([.large])
     }
 

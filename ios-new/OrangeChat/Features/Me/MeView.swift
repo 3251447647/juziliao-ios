@@ -123,6 +123,16 @@ struct MeView: View {
                     }
                     .buttonStyle(.plain)
                     OCDivider()
+                    NavigationLink { RechargeView() } label: {
+                        OCIconRow(icon: "plus.circle.fill", tint: OCTheme.primary, title: "充值橘子币")
+                    }
+                    .buttonStyle(.plain)
+                    OCDivider()
+                    NavigationLink { PrettyIdShopView() } label: {
+                        OCIconRow(icon: "number.circle.fill", tint: OCTheme.pretty, title: "靓号商城")
+                    }
+                    .buttonStyle(.plain)
+                    OCDivider()
                     NavigationLink { VipShopView() } label: {
                         OCIconRow(icon: "crown.fill", tint: OCTheme.gold, title: "会员商城")
                     }
@@ -137,6 +147,11 @@ struct MeView: View {
                         OCIconRow(icon: "qrcode", title: "我的二维码")
                     }
                     .buttonStyle(.plain)
+                    OCDivider()
+                    NavigationLink { MeInviteView() } label: {
+                        OCIconRow(icon: "gift.fill", tint: OCTheme.gold, title: "邀请好友")
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -149,6 +164,21 @@ struct MeView: View {
                 VStack(spacing: 0) {
                     NavigationLink { EditProfileView() } label: {
                         OCIconRow(icon: "person.text.rectangle.fill", title: "编辑个人信息")
+                    }
+                    .buttonStyle(.plain)
+                    OCDivider()
+                    NavigationLink { PermissionsPrivacyView() } label: {
+                        OCIconRow(icon: "lock.shield.fill", tint: OCTheme.primary, title: "权限与隐私")
+                    }
+                    .buttonStyle(.plain)
+                    OCDivider()
+                    NavigationLink { AccountSwitchView() } label: {
+                        OCIconRow(icon: "arrow.triangle.2.circlepath", tint: OCTheme.primary, title: "切换账号")
+                    }
+                    .buttonStyle(.plain)
+                    OCDivider()
+                    NavigationLink { HelpFeedbackView() } label: {
+                        OCIconRow(icon: "questionmark.circle.fill", tint: OCTheme.secondaryText, title: "帮助与反馈")
                     }
                     .buttonStyle(.plain)
                     OCDivider()
@@ -172,6 +202,16 @@ struct MeView: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(OCTheme.tertiaryText)
                         }
+                    }
+                    .buttonStyle(.plain)
+                    OCDivider()
+                    NavigationLink { UserAgreementView() } label: {
+                        OCIconRow(icon: "doc.text.fill", tint: OCTheme.secondaryText, title: "用户协议")
+                    }
+                    .buttonStyle(.plain)
+                    OCDivider()
+                    NavigationLink { PrivacyPolicyView() } label: {
+                        OCIconRow(icon: "hand.raised.fill", tint: OCTheme.secondaryText, title: "隐私政策")
                     }
                     .buttonStyle(.plain)
                 }

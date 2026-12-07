@@ -11,6 +11,9 @@ struct RootView: View {
             if app.bootstrapping {
                 SplashView()
                     .transition(.opacity)
+            } else if app.isBanned {
+                BanView()
+                    .transition(.opacity)
             } else if app.me != nil {
                 MainTabView()
                     .id(app.me?.id)

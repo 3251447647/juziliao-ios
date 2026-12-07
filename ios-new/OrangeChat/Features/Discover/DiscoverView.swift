@@ -9,6 +9,10 @@ struct DiscoverView: View {
         ScrollView {
             VStack(spacing: 12) {
                 OCSectionCard {
+                    navigationRow(destination: { GlobalSearchView() }, label: { searchLabel })
+                }
+
+                OCSectionCard {
                     VStack(spacing: 0) {
                         navigationRow(destination: { MomentsView() }, label: { momentsLabel })
                         OCDivider()
@@ -51,6 +55,14 @@ struct DiscoverView: View {
                 }
             )
         }
+    }
+
+    private var searchLabel: some View {
+        OCIconRow(
+            icon: "magnifyingglass",
+            title: "搜索",
+            subtitle: "查找好友、群聊与聊天记录"
+        )
     }
 
     private var momentsLabel: some View {

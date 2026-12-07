@@ -79,19 +79,30 @@ struct FavoritesView: View {
 
     private func favoriteCard(_ item: FavoriteItem) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                OCAvatar(url: item.message.sender?.avatar, size: 22, name: item.message.sender?.displayName ?? "")
-                Text(item.message.sender?.displayName ?? "消息")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                Text(TimeText.feed(item.createdAt ?? item.message.createdAt))
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
-            }
+            NavigationLink {
+                FavoriteDetailView(favorite: item) { removedId in
+                    items.removeAll { $0.id == removedId }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        OCAvatar(url: item.message.sender?.avatar, size: 22, name: item.message.sender?.displayName ?? "")
+                        Text(item.message.sender?.displayName ?? "消息")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(TimeText.feed(item.createdAt ?? item.message.createdAt))
+                            .font(.system(size: 11))
+                            .foregroundColor(OCTheme.tertiaryText)
+                    }
 
-            content(item.message)
+                    content(item.message)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
 
             HStack(spacing: 8) {
                 if let title = item.conversationTitle, !title.isEmpty {

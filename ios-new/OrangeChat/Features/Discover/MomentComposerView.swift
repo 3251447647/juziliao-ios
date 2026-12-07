@@ -14,7 +14,10 @@ struct MomentComposerView: View {
     @State private var submitting = false
 
     private let maxImages = 9
-    private let maxLength = 1000
+    /// 与服务端 moments.js 的 optionalString max: 2000 一致（JS 按 UTF-16 长度计数）。
+    private let maxLength = 2000
+
+    private var textLength: Int { text.utf16.count }
 
     var body: some View {
         NavigationStack {
@@ -23,6 +26,9 @@ struct MomentComposerView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         editor
                         imageGrid
+                        Text("最多 9 张图片（\(images.count)/\(maxImages)）")
+                            .font(.system(size: 11))
+                            .foregroundColor(OCTheme.tertiaryText)
                         if uploading {
                             OCLoadingView(text: "正在上传图片…")
                         }
@@ -31,7 +37,7 @@ struct MomentComposerView: View {
                 }
 
                 HStack {
-                    Text("\(text.count)/\(maxLength)")
+                    Text("\(textLength)/\(maxLength)")
                         .font(.system(size: 12))
                         .foregroundColor(OCTheme.tertiaryText)
                     Spacer(minLength: 8)
@@ -81,9 +87,7 @@ struct MomentComposerView: View {
                 .scrollContentBackground(.hidden)
                 .frame(minHeight: 130)
                 .onChange(of: text) { value in
-                    if value.count > maxLength {
-                        text = String(value.prefix(maxLength))
-                    }
+                    text = clampedText(value)
                 }
         }
         .padding(10)
@@ -135,6 +139,12 @@ struct MomentComposerView: View {
                 }
             }
         }
+    }
+
+    private func clampedText(_ value: String) -> String {
+        guard value.utf16.count > maxLength else { return value }
+        let units = value.utf16.prefix(maxLength)
+        return String(decoding: Array(units), as: UTF16.self)
     }
 
     private func loadPickedImages() {

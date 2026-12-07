@@ -7,6 +7,8 @@ struct ContactsView: View {
     @State private var keyword = ""
     @State private var loading = false
     @State private var refreshing = false
+    @State private var profileGroupId = 0
+    @State private var showGroupProfile = false
 
     private var unreadGroupNotices: Int {
         app.notices.filter { $0.type == "group" && !$0.isRead }.count
@@ -86,6 +88,11 @@ struct ContactsView: View {
                 }
             }
         }
+        .navigationDestination(isPresented: $showGroupProfile) {
+            if profileGroupId > 0 {
+                GroupProfileView(groupId: profileGroupId)
+            }
+        }
         .task { await loadIfNeeded() }
     }
 
@@ -149,6 +156,27 @@ struct ContactsView: View {
 
     @ViewBuilder
     private var groupsSection: some View {
+        Section {
+            NavigationLink {
+                CreateGroupView()
+            } label: {
+                OCIconRow(icon: "plus.circle.fill", title: "创建群聊", subtitle: "选择好友，快速建群")
+            }
+            .listRowInsets(EdgeInsets())
+            NavigationLink {
+                GroupSearchView()
+            } label: {
+                OCIconRow(icon: "magnifyingglass", title: "搜索群聊", subtitle: "按群名称或群号查找")
+            }
+            .listRowInsets(EdgeInsets())
+            NavigationLink {
+                ContactGroupManageView()
+            } label: {
+                OCIconRow(icon: "folder.fill", title: "通讯录分组", subtitle: "按关系给好友分组")
+            }
+            .listRowInsets(EdgeInsets())
+        }
+
         if groupChats.isEmpty {
             Section {
                 OCEmptyState(icon: "person.3", title: "还没有群聊", subtitle: "被邀请进群或创建群聊后会显示在这里")
@@ -158,6 +186,10 @@ struct ContactsView: View {
                 ForEach(groupChats) { conversation in
                     groupRow(conversation)
                 }
+            } header: {
+                Text("我加入的群聊")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(OCTheme.secondaryText)
             }
         }
     }
@@ -191,6 +223,27 @@ struct ContactsView: View {
             .contentShape(Rectangle())
         }
         .listRowInsets(EdgeInsets())
+        .contextMenu {
+            if let groupId = conversation.groupId, groupId > 0 {
+                Button {
+                    profileGroupId = groupId
+                    showGroupProfile = true
+                } label: {
+                    Label("群资料", systemImage: "info.circle")
+                }
+            }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: false) {
+            if let groupId = conversation.groupId, groupId > 0 {
+                Button {
+                    profileGroupId = groupId
+                    showGroupProfile = true
+                } label: {
+                    Label("群资料", systemImage: "info.circle")
+                }
+                .tint(OCTheme.primary)
+            }
+        }
     }
 
     private var emptyRow: some View {

@@ -900,6 +900,8 @@ struct ActiveMeeting: Codable, Hashable, Identifiable {
         (kind ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "call"
     }
 
+    init() {}
+
     private enum CodingKeys: String, CodingKey {
         case id, kind, conversationId, title, starterId, starterName, startedAt, room
     }
@@ -2324,6 +2326,26 @@ struct RechargeChannels: Codable, Hashable {
         try c.encode(alipay, forKey: .alipay)
         try c.encode(wechat, forKey: .wechat)
         try c.encode(usdt, forKey: .usdt)
+    }
+}
+
+/// 通话接入信息：服务端 sfuForUser 返回的 `{enabled, url, token, room}`。
+struct SfuJoin: Codable, Hashable {
+    var enabled: Bool = false
+    var url: String = ""
+    var token: String = ""
+    var room: String = ""
+
+    private enum CodingKeys: String, CodingKey { case enabled, url, token, room }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+        url = (try? c.decodeIfPresent(String.self, forKey: .url)) ?? ""
+        token = (try? c.decodeIfPresent(String.self, forKey: .token)) ?? ""
+        room = (try? c.decodeIfPresent(String.self, forKey: .room)) ?? ""
     }
 }
 
