@@ -70,19 +70,22 @@ struct ChatInfoView: View {
         groupDetail?.group.noticeUpdatedAt ?? conversation.groupNoticeUpdatedAt ?? conversation.noticeUpdatedAt
     }
 
-    var body: some View {
-        Group {
-            if loading {
-                OCLoadingView(text: "加载聊天信息…")
-            } else if let errorText, detail == nil {
-                OCErrorView(message: errorText) {
-                    Task { await load() }
-                }
-            } else {
-                listContent
+    @ViewBuilder
+    private var contentBody: some View {
+        if loading {
+            OCLoadingView(text: "加载聊天信息…")
+        } else if let errorText, detail == nil {
+            OCErrorView(message: errorText) {
+                Task { await load() }
             }
+        } else {
+            listContent
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    var body: some View {
+        contentBody
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OCTheme.background.ignoresSafeArea())
         .navigationTitle("聊天信息")
         .navigationBarTitleDisplayMode(.inline)
