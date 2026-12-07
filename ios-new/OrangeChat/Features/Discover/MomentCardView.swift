@@ -15,6 +15,7 @@ struct MomentCardView: View {
     let onDelete: () -> Void
     let onPreview: (Int) -> Void
 
+    /// 当前用户 id：由 MeView / 朋友圈入口统一传入（默认 0 时不显示评论删除）。
     private var author: User { moment.user ?? User() }
     private var imageURLs: [String] { Array(moment.images.prefix(9)) }
 

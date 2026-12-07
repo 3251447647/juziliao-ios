@@ -92,6 +92,7 @@ struct MeView: View {
         .navigationDestination(isPresented: navHelp) { HelpFeedbackView() }
         .navigationDestination(isPresented: navSettings) { SettingsView() }
         .navigationDestination(isPresented: navQr) { MyQRCodeView() }
+        .navigationDestination(isPresented: navWithdraw) { WalletView() }
         .overlay {
             if showAccountSwitch {
                 NavigationStack {
@@ -115,6 +116,7 @@ struct MeView: View {
     private var navHelp: Binding<Bool> { Binding(get: { showHelp }, set: { showHelp = $0 }) }
     private var navSettings: Binding<Bool> { Binding(get: { showSettings }, set: { showSettings = $0 }) }
     private var navQr: Binding<Bool> { Binding(get: { showQr }, set: { showQr = $0 }) }
+    private var navWithdraw: Binding<Bool> { Binding(get: { false }, set: { _ in }) }
 
     @State private var showWallet = false
     @State private var showPrettyShop = false
@@ -188,19 +190,16 @@ struct MeHeroView: View {
                 UIPasteboard.general.string = orange
             }
 
-            Text(signatureText)
-                .font(.system(size: 13))
-                .foregroundColor(OCTheme.meSignatureInk)
-                .lineLimit(1)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-                .padding(.bottom, 2)
-                .overlay(alignment: .bottom) {
-                    MeSignatureUnderline()
-                        .frame(height: 6)
-                        .offset(y: 3)
-                }
-                .padding(.top, 9)
+            VStack(spacing: 1) {
+                Text(signatureText)
+                    .font(.system(size: 13))
+                    .foregroundColor(OCTheme.meSignatureInk)
+                    .lineLimit(1)
+                    .frame(maxWidth: 260)
+                MeSignatureUnderline()
+                    .frame(width: 180, height: 4)
+            }
+            .padding(.top, 9)
         }
         .frame(maxWidth: .infinity)
         .overlay(alignment: .topTrailing) {
@@ -457,7 +456,7 @@ struct MeVipCardView: View {
                     .foregroundColor(OCTheme.orangeSoft)
                     .padding(.horizontal, 13)
                     .frame(height: 30)
-                    .background(Color(hex: 0x33240C))
+                    .background(OCTheme.vipPillDark)
                     .clipShape(Capsule())
             }
             .padding(.horizontal, 15)
@@ -497,31 +496,25 @@ private struct MeCrownIcon: View {
                     path.addLine(to: CGPoint(x: w * 0.93, y: h * 0.70))
                     path.closeSubpath()
                 }
-                .fill(
-                    LinearGradient(
-                        colors: [Color(hex: 0xFFF2BF), Color(hex: 0xF4C24A), Color(hex: 0xD99A17)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
+                .fill(OCTheme.crownGradient)
                 RoundedRectangle(cornerRadius: w * 0.065, style: .continuous)
-                    .fill(Color(hex: 0xC98A12))
+                    .fill(OCTheme.crownBand)
                     .frame(width: w * 0.66, height: h * 0.13)
                     .position(x: w * 0.50, y: h * 0.75 + h * 0.065)
                 Circle()
-                    .fill(Color(hex: 0xFFF6D2))
+                    .fill(OCTheme.crownGem)
                     .frame(width: w * 0.084, height: w * 0.084)
                     .position(x: w * 0.50, y: h * 0.52)
                 Circle()
-                    .fill(Color(hex: 0xFFF0B8))
+                    .fill(OCTheme.crownDot)
                     .frame(width: w * 0.064, height: w * 0.064)
                     .position(x: w * 0.15, y: h * 0.20)
                 Circle()
-                    .fill(Color(hex: 0xFFF0B8))
+                    .fill(OCTheme.crownDot)
                     .frame(width: w * 0.064, height: w * 0.064)
                     .position(x: w * 0.85, y: h * 0.20)
                 Circle()
-                    .fill(Color(hex: 0xFFF0B8))
+                    .fill(OCTheme.crownDot)
                     .frame(width: w * 0.072, height: w * 0.072)
                     .position(x: w * 0.50, y: h * 0.11)
             }

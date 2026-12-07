@@ -32,20 +32,3 @@ extension OCFont {
     static let iconXLarge = Font.system(size: 24)
 }
 
-/// Android Color.kt 中定义、Theme.swift 尚未收录的静态色。
-extension OCTheme {
-    /// PrettyLight 0xFFFF8F8A：靓号胶囊描边基色（使用时 62% 透明度）
-    static let prettyLight = Color(hex: 0xFF8F8A)
-    /// 会话滑动「免打扰」底色 0xFF9A9AA2
-    static let swipeMute = Color(hex: 0x9A9AA2)
-    /// 我的气泡内引用块底色 0x33FFFFFF
-    static let bubbleMineQuoteFill = Color.white.opacity(0.2)
-    /// 我的气泡内被 @ 文字 0xFFD2E6FF
-    static let mentionOnMine = Color(hex: 0xD2E6FF)
-    /// 顶部 + 菜单投影（Android Popup shadowColor 0x55000000 的近似）
-    static let menuShadow = Color.black.opacity(0.22)
-    /// Android `AdminPurple` 0xFF7A5AF8：群管理员标识色
-    static let adminPurple = Color(hex: 0x7A5AF8)
-    /// 弹窗遮罩：Android Dialog 默认 scrim 约 35%
-    static let dialogScrim = Color.black.opacity(0.35)
-}

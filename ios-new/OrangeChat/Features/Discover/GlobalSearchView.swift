@@ -305,7 +305,7 @@ struct GlobalSearchView: View {
                         .foregroundColor(OCTheme.text)
                         .lineLimit(1)
                     Spacer(minLength: 8)
-                    Text(TimeText.conversation(hit.message.createdAt))
+                    Text(TimeText.list(hit.message.createdAt))
                         .font(.system(size: 11))
                         .foregroundColor(OCTheme.secondaryText)
                 }

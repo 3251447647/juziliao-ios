@@ -126,12 +126,32 @@ enum TimeText {
     /// 朋友圈的「刚刚 / x 分钟前 / x 小时前 / 昨天 / MM-dd」。
     static func relative(_ milliseconds: Int64?) -> String {
         guard let milliseconds, milliseconds > 0 else { return "" }
+        let date = date(milliseconds)
+        let calendar = Calendar.current
         let seconds = max(0, (nowMillis() - milliseconds) / 1000)
         if seconds < 60 { return "刚刚" }
-        if seconds < 3600 { return "\(seconds / 60) 分钟前" }
-        if seconds < 86_400 { return "\(seconds / 3600) 小时前" }
-        if seconds < 172_800 { return "昨天" }
-        return conversation(milliseconds)
+        if seconds < 3_600 { return "\(seconds / 60)分钟前" }
+        if calendar.isDateInToday(date) { return "\(seconds / 3_600)小时前" }
+        if calendar.isDateInYesterday(date) { return "昨天 " + timeFormatter.string(from: date) }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: Date())
+        if sameYear {
+            let week = calendar.component(.weekOfYear, from: date) == calendar.component(.weekOfYear, from: Date())
+            if week {
+                let weekday = calendar.component(.weekday, from: date)
+                return weekdayNames[max(0, min(6, weekday - 1))] + " " + timeFormatter.string(from: date)
+            }
+        }
+        return dateFormatter.string(from: date)
+    }
+
+    /// 列表时间：今天 HH:mm / 昨天 / MM-dd（对齐 Android `TimeFmt.listTime`）。
+    static func list(_ milliseconds: Int64?) -> String {
+        guard let milliseconds, milliseconds > 0 else { return "" }
+        let date = date(milliseconds)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return timeFormatter.string(from: date) }
+        if calendar.isDateInYesterday(date) { return "昨天" }
+        return dayFormatter.string(from: date)
     }
 
     /// 聊天时长：mm:ss。

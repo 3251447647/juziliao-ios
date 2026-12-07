@@ -122,8 +122,7 @@ struct GroupChatSearchView: View {
         loading = false
     }
 }
-、成员 / 黑名单 / 转让群主、群资料、群设置、聊天设置与退出解散。
-/// 版式对齐 `GroupManageScreen.kt`：卡片圆角 16、行高 32 图标块、开关行内边距 16/10。
+
 /// 群管理：入群申请、成员 / 黑名单 / 转让群主、群资料、群设置、聊天设置与退出解散。
 /// 版式对齐 `GroupManageScreen.kt`：卡片圆角 16、行高 32 图标块、开关行内边距 16/10。
 struct GroupManageView: View {

@@ -246,10 +246,22 @@ enum OCTheme {
     )
     static let vipProgressColors = [Color(hex: 0xFFF0BE), Color(hex: 0xF3C65B), Color(hex: 0xD9A21B)]
     static let vipProgressGradient = LinearGradient(
-        colors: [Color(hex: 0xFFF0BE), Color(hex: 0xF3C65B), Color(hex: 0xD9A21B)],
+        colors: vipProgressColors,
         startPoint: .leading,
         endPoint: .trailing
     )
+    /// 皇冠图标（Android `CrownIcon` Canvas 配色）
+    static let crownGradientColors = [Color(hex: 0xFFF2BF), Color(hex: 0xF4C24A), Color(hex: 0xD99A17)]
+    static let crownGradient = LinearGradient(
+        colors: crownGradientColors,
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let crownBand = Color(hex: 0xC98A12)
+    static let crownGem = Color(hex: 0xFFF6D2)
+    static let crownDot = Color(hex: 0xFFF0B8)
+    /// 会员卡「立即开通」深色胶囊底
+    static let vipPillDark = Color(hex: 0x33240C)
     /// 资产入口四宫格渐变
     static let assetWalletGradient = [Color(hex: 0xFFC46B), Color(hex: 0xF27E0C)]
     static let assetPrettyGradient = [Color(hex: 0xFF9B9B), Color(hex: 0xE5484D)]
@@ -289,6 +301,23 @@ enum OCTheme {
     static let scrimStrong = Color.black.opacity(0.54)
     static let scrimBar = Color.black.opacity(0.72)
     static let mediaChromeFill = Color.white.opacity(0.16)
+
+    // MARK: Android Color.kt 其余静态色（新文件里的引用才能解析）
+
+    /// AdminPurple 0xFF7A5AF8
+    static let adminPurple = Color(hex: 0x7A5AF8)
+    /// PrettyLight 0xFFFF8F8A
+    static let prettyLight = Color(hex: 0xFF8F8A)
+    /// 会话滑动「免打扰」底色
+    static let swipeMute = Color(hex: 0x9A9AA2)
+    /// 我的气泡内引用块底色
+    static let bubbleMineQuoteFill = Color.white.opacity(0.2)
+    /// 我的气泡内被 @ 文字
+    static let mentionOnMine = Color(hex: 0xD2E6FF)
+    /// 顶部 + 菜单投影
+    static let menuShadow = Color.black.opacity(0.22)
+    /// 弹窗遮罩（Android Dialog scrim ≈ 35%）
+    static let dialogScrim = Color.black.opacity(0.35)
 
     // MARK: 骨架屏
 
@@ -449,6 +478,57 @@ enum OCFont {
     static func semibold(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
     static func bold(_ size: CGFloat) -> Font { .system(size: size, weight: .bold) }
     static func heavy(_ size: CGFloat) -> Font { .system(size: size, weight: .heavy) }
+}
+
+/// 图标需求：Android 用 Material 图标名，iOS 用 SF Symbols。这里集中映射，
+/// 页面只写语义名，找不到对应图标时退回通用图标，不崩。
+enum OCSymbol {
+    static func moment(_ name: String) -> String {
+        switch name {
+        case "photo_library": return "photo.on.rectangle"
+        case "card_giftcard": return "gift.fill"
+        case "photo_camera": return "camera.fill"
+        case "notifications": return "bell"
+        case "delete_outline": return "trash"
+        case "chat_bubble_outline": return "bubble.right"
+        case "favorite": return "heart.fill"
+        case "favorite_border": return "heart"
+        case "paid": return "yensign.circle.fill"
+        case "receipt_long": return "doc.text.fill"
+        case "payments": return "creditcard.fill"
+        case "account_balance_wallet": return "wallet.bifold.fill"
+        case "diamond": return "diamond.fill"
+        case "workspace_premium": return "crown.fill"
+        case "settings": return "gearshape.fill"
+        case "help_outline": return "questionmark.circle"
+        case "switch_account": return "arrow.triangle.2.circlepath"
+        case "edit": return "square.and.pencil"
+        case "shield": return "shield.fill"
+        case "dark_mode": return "moon.fill"
+        case "qr_code_2": return "qrcode"
+        case "people_alt": return "person.2.fill"
+        case "stars": return "sparkles"
+        case "palette": return "paintpalette.fill"
+        case "headset_mic": return "headphones"
+        case "logout": return "rectangle.portrait.and.arrow.right"
+        case "delete_forever": return "trash.fill"
+        case "delete_sweep": return "trash.circle.fill"
+        case "notifications_active": return "bell.fill"
+        case "info": return "info.circle.fill"
+        case "public": return "globe.asia.australia.fill"
+        case "search": return "magnifyingglass"
+        case "groups": return "person.3.fill"
+        case "person": return "person.fill"
+        case "close": return "xmark"
+        case "add": return "plus"
+        case "chevron_right": return "chevron.right"
+        case "check": return "checkmark"
+        case "block": return "hand.raised.slash"
+        case "star": return "star.fill"
+        case "mail": return "envelope.fill"
+        default: return "circle"
+        }
+    }
 }
 
 /// 行高常量（SwiftUI 用 lineSpacing 表达，等于行高 - 字号）

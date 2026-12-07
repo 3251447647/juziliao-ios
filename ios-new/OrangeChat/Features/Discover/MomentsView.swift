@@ -16,6 +16,7 @@ struct MomentsView: View {
     @State private var commentTarget: Moment?
     @State private var deleteTarget: Moment?
     @State private var coverPickerItems: [PhotosPickerItem] = []
+    @State private var showCoverPicker = false
     @State private var coverUploading = false
 
     private let pageSize = 20
@@ -116,8 +117,6 @@ struct MomentsView: View {
         }
     }
 
-    @State private var showCoverPicker = false
-
     @ViewBuilder
     private var content: some View {
         if loading && moments.isEmpty {
@@ -165,9 +164,7 @@ struct MomentsView: View {
                         Task { await loadMore() }
                     }
             } else {
-                OCLoadingView(text: "")
-                    .opacity(0)
-                    .frame(height: 1)
+                Color.clear.frame(height: 8)
             }
         }
     }
