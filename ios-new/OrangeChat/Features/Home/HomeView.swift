@@ -83,7 +83,8 @@ private enum HomeRowBuilder {
         guard let last = conversation.lastMessage else { return "" }
         let body = last.isRecalled ? "[消息已撤回]" : last.previewText
         if last.isRecalled { return body }
-        if last.type == "system" || last.type == "group_notice" { return body }
+        // Android 只对 SYSTEM 直出正文；群公告是卡片消息（type=text + 前缀），走发送人分支。
+        if last.type == "system" { return body }
         let senderId = last.senderId ?? 0
         if senderId != 0 && senderId == meId { return "我：" + body }
         if conversation.isGroup && senderId != 0 {
@@ -119,11 +120,10 @@ struct HomeView: View {
     @State private var actionTarget: Conversation?
     @State private var deleteTarget: Conversation?
 
-    @State private var showSearch = false
-    @State private var showCreateGroup = false
-    @State private var showAddFriend = false
+    @State private var route: HomeRoute?
+    @State private var routeOpen = false
     @State private var showScanner = false
-    @State private var scanTarget: Int?
+    @State private var resolvingGroup = false
     @State private var showAnnouncementDetail = false
 
     @State private var announcementDismissed = false
@@ -160,27 +160,9 @@ struct HomeView: View {
         }
         .background(OCTheme.cream)
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(
-            isPresented: Binding(
-                get: { router.conversationId != nil },
-                set: { if !$0 { router.conversationId = nil } }
-            )
-        ) {
-            if let id = router.conversationId {
-                ChatView(conversationId: id)
-            }
-        }
-        .navigationDestination(isPresented: $showSearch) { GlobalSearchView() }
-        .navigationDestination(isPresented: $showCreateGroup) { CreateGroupView() }
-        .navigationDestination(isPresented: $showAddFriend) { AddFriendView() }
-        .navigationDestination(
-            isPresented: Binding(
-                get: { scanTarget != nil },
-                set: { if !$0 { scanTarget = nil } }
-            )
-        ) {
-            if let userId = scanTarget {
-                UserProfileView(userId: userId)
+        .navigationDestination(isPresented: $routeOpen) {
+            if let current = route {
+                routeDestination(current)
             }
         }
         .sheet(isPresented: $showScanner) {
@@ -227,14 +209,19 @@ struct HomeView: View {
                     deleteTarget = conversation
                 }
             )
-            .presentationDetents([.height(336)])
+            .presentationDetents([.height(372)])
             .presentationDragIndicator(.visible)
         }
         .overlay {
             if showAnnouncementDetail {
-                AnnouncementDetailCard(text: announcementText) {
-                    showAnnouncementDetail = false
-                }
+                AnnouncementDetailCard(
+                    text: announcementText,
+                    onClose: {
+                        showAnnouncementDetail = false
+                        dismissAnnouncement()
+                    },
+                    onDismissOverlay: { showAnnouncementDetail = false }
+                )
             }
         }
         .onChange(of: app.conversations) { _ in rebuildRows() }
@@ -253,63 +240,73 @@ struct HomeView: View {
                 open(id)
             }
         }
+        .onChange(of: routeOpen) { open in
+            guard !open else { return }
+            // 返回时保留 route 快照（置空会让正在退场的页面变成空视图），只做草稿刷新。
+            if route?.isChat == true { reloadDrafts() }
+        }
         .onChange(of: router.conversationId) { value in
-            if value != nil {
-                plusOpen = false
-            } else {
-                // 从聊天页返回：草稿可能刚写入/清空，重算预览行。
-                reloadDrafts()
-            }
+            guard let id = value, id > 0 else { return }
+            plusOpen = false
+            openRoute(.chat(id))
+            // 取走后清空，保证再次点同一个会话时 ChatRouter 仍能触发导航。
+            router.conversationId = nil
         }
     }
 
     // MARK: 顶栏
 
-    /// Android `PageScaffold` + `AppTopBar`：白底 56 高，标题 17 SemiBold 居中，右侧 44 图标按钮，底部 0.5 分割线。
+    /// Android `PageScaffold` + `AppTopBar`：复用统一顶栏（白底 56 高、标题 17 SemiBold 居中、
+    /// 右侧搜索 / ＋、底部 0.5 分割线），背景向上盖住状态栏，与 Android statusBarColor=White 一致。
     private var topBar: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Text("橘子聊")
-                    .font(OCFont.navTitle)
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                    .padding(.horizontal, 64)
-
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    homeBarButton(
-                        icon: "magnifyingglass",
-                        label: "搜索",
-                        action: { showSearch = true }
-                    )
-                    homeBarButton(
-                        icon: "plus",
-                        label: "更多",
-                        action: { plusOpen.toggle() }
-                    )
-                }
-                .padding(.trailing, 2)
-            }
-            .frame(height: 56)
-            .frame(maxWidth: .infinity)
-
-            Rectangle()
-                .fill(OCTheme.separator)
-                .frame(height: 0.5)
+        OCAppTopBar(title: "橘子聊") {
+            homeBarButton(
+                icon: "magnifyingglass",
+                label: "搜索",
+                action: { openRoute(.search) }
+            )
+            homeBarButton(
+                icon: "plus",
+                label: "更多",
+                action: { plusOpen.toggle() }
+            )
         }
         .background(OCTheme.card.ignoresSafeArea(edges: .top))
     }
 
+    /// Android IconButton：48 触摸区、24 图标、TextMain 着色。
     private func homeBarButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(OCFont.iconBar)
+                .font(OCFont.iconXLarge)
                 .foregroundColor(OCTheme.text)
                 .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+
+    @ViewBuilder
+    private func routeDestination(_ current: HomeRoute) -> some View {
+        switch current {
+        case .chat(let id):
+            ChatView(conversationId: id)
+        case .search:
+            GlobalSearchView()
+        case .createGroup:
+            CreateGroupView()
+        case .addFriend:
+            AddFriendView()
+        case .user(let id):
+            UserProfileView(userId: id)
+        case .group(let target):
+            if target.needsApply {
+                GroupApplyView(groupId: target.id)
+            } else {
+                GroupProfileView(groupId: target.id)
+            }
+        }
     }
 
     // MARK: 列表
@@ -417,7 +414,7 @@ struct HomeView: View {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .fill(OCTheme.orangeSoft)
                         Image(systemName: "megaphone.fill")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(OCFont.regular(16))
                             .foregroundColor(OCTheme.orange)
                     }
                     .frame(width: 26, height: 26)
@@ -445,7 +442,7 @@ struct HomeView: View {
                 dismissAnnouncement()
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(OCFont.medium(14))
                     .foregroundColor(OCTheme.secondaryText)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
@@ -478,12 +475,12 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 plusMenuItem(icon: "person.2", label: "发起群聊") {
                     plusOpen = false
-                    showCreateGroup = true
+                    openRoute(.createGroup)
                 }
                 plusMenuDivider
                 plusMenuItem(icon: "person.badge.plus", label: "添加朋友") {
                     plusOpen = false
-                    showAddFriend = true
+                    openRoute(.addFriend)
                 }
                 plusMenuDivider
                 plusMenuItem(icon: "qrcode.viewfinder", label: "扫一扫") {
@@ -506,7 +503,7 @@ struct HomeView: View {
             .padding(.vertical, 5)
             .background(OCTheme.menuOverlay)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: Color.black.opacity(0.28), radius: 16, x: 0, y: 6)
+            .shadow(color: OCTheme.menuShadow, radius: 16, x: 0, y: 6)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.trailing, 6)
@@ -559,6 +556,8 @@ struct HomeView: View {
         rebuildRows()
         refreshAnnouncementState()
         refreshNoticeAuth()
+        // Android：回首页时检查版本（已检查过则按 10 分钟节流复查）。
+        Task { await AppUpdateCenter.shared.refreshIfStale() }
         // Android：首屏刷新最多等 6 秒，超时且无数据时给可重试状态。
         guard initialLoading else { return }
         initialLoading = true
@@ -602,6 +601,7 @@ struct HomeView: View {
         }
         // 下拉时顺带取一次最新公告（Android：失败保留上一次）。
         await app.loadPublicConfig(force: true)
+        reloadDrafts()
     }
 
     private func open(_ conversationId: Int) {
@@ -610,6 +610,12 @@ struct HomeView: View {
         app.markConversationRead(conversationId)
         reloadDrafts()
         NavigationRouter.openConversation(conversationId)
+    }
+
+    /// 统一入口：先写好目的地快照再打开开关，避免弹回时目的地被置空。
+    private func openRoute(_ destination: HomeRoute) {
+        route = destination
+        routeOpen = true
     }
 
     private func longPress(_ conversationId: Int) {
@@ -644,9 +650,11 @@ struct HomeView: View {
         guard !markingAllRead else { return }
         markingAllRead = true
         Task {
-            await app.markAllConversationsRead()
+            let ok = await app.markAllConversationsRead()
             markingAllRead = false
             rebuildRows()
+            // Android：成功提示「已全部标记为已读」，失败由 AppState 抛 toast。
+            if ok { toast("已全部标记为已读") }
         }
     }
 
@@ -702,7 +710,7 @@ struct HomeView: View {
             return
         }
         if let id = Self.matchId(lowered, prefix: "juziliao://group/"), id > 0 {
-            toast("已识别群二维码，请在群资料页加入")
+            openGroup(id)
             return
         }
         if let number = Self.orangeNumber(in: raw), !number.isEmpty {
@@ -751,8 +759,72 @@ struct HomeView: View {
 
     private func open(userId: Int) {
         guard userId > 0 else { return }
-        scanTarget = userId
+        openRoute(.user(userId))
     }
+
+    /// 群二维码（Android `ScanScreen.resolve`）：已是成员直接进群资料，否则校验后进申请页。
+    private func openGroup(_ groupId: Int) {
+        guard groupId > 0, !resolvingGroup else { return }
+        resolvingGroup = true
+        Task {
+            defer { resolvingGroup = false }
+            do {
+                _ = try await GroupService.detail(groupId)
+                openRoute(.group(HomeGroupTarget(id: groupId, needsApply: false)))
+                return
+            } catch {
+                if let apiError = error as? APIClientError, apiError.isCancelled || apiError.isUnauthorized {
+                    return
+                }
+            }
+            do {
+                let preview = try await GroupService.preview(groupId)
+                guard !preview.banned else {
+                    toast("群聊不存在或无法加入")
+                    return
+                }
+                openRoute(.group(HomeGroupTarget(id: groupId, needsApply: true)))
+            } catch {
+                if let apiError = error as? APIClientError, apiError.isCancelled || apiError.isUnauthorized {
+                    return
+                }
+                toast("群聊不存在或无法加入")
+            }
+        }
+    }
+}
+
+/// 首页唯一的导航路由：一个 navigationDestination 承载全部跳转，
+/// 避免多个 `navigationDestination(isPresented:)` 挂在同一导航栈上互相干扰。
+private enum HomeRoute: Identifiable {
+    case chat(Int)
+    case search
+    case createGroup
+    case addFriend
+    case user(Int)
+    case group(HomeGroupTarget)
+
+    var id: String {
+        switch self {
+        case .chat(let id): return "chat-\(id)"
+        case .search: return "search"
+        case .createGroup: return "createGroup"
+        case .addFriend: return "addFriend"
+        case .user(let id): return "user-\(id)"
+        case .group(let target): return "group-\(target.id)-\(target.needsApply)"
+        }
+    }
+
+    var isChat: Bool {
+        if case .chat = self { return true }
+        return false
+    }
+}
+
+/// 扫码命中的群：needsApply 为真时进申请页，否则进群资料页。
+private struct HomeGroupTarget: Identifiable {
+    let id: Int
+    let needsApply: Bool
 }
 
 // MARK: - 会话行
@@ -934,7 +1006,7 @@ private struct HomeConversationRow: View {
             if row.muted {
                 Color.clear.frame(width: 4, height: 1)
                 Image(systemName: "bell.slash.fill")
-                    .font(.system(size: 13, weight: .regular))
+                    .font(OCFont.iconSmall)
                     .foregroundColor(OCTheme.secondaryText)
                     .fixedSize()
             }
@@ -987,7 +1059,7 @@ private struct HomeConversationRow: View {
         Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: icon)
-                    .font(.system(size: 19, weight: .regular))
+                    .font(OCFont.regular(19))
                     .foregroundColor(.white)
                 Text(text)
                     .font(OCFont.labelSmall)
@@ -1010,8 +1082,7 @@ private struct HomeConversationRow: View {
 /// 位移换算与 Android `detectHorizontalDragGestures` 一致：
 /// 按下时记下起点进度，拖动中按「起点 + 累计位移」算，0.35 阈值决定吸附到展开或收回。
 private struct HomeSwipeState {
-    var openId: Int?
-    /// 每行独立的位移进度（0…1），切换行时旧行靠自己的动画平滑收回。
+    /// 每行独立的位移进度（0…1）；0 表示收起，1 表示三个操作全露。
     var progressByRow: [Int: CGFloat] = [:]
     /// 当前手势落在哪一行、起手时的进度。
     var draggingRow: Int?
@@ -1025,12 +1096,12 @@ private struct HomeSwipeState {
 
     mutating func beginDrag(_ id: Int) {
         guard draggingRow != id else { return }
-        if openId != id {
+        // 一次只允许一行展开：新行起手时把其它行收回。
+        let others = progressByRow.filter { $0.key != id && $0.value > 0 }.map { $0.key }
+        if !others.isEmpty {
             withAnimation(.easeOut(duration: 0.16)) {
-                let others = progressByRow.keys.filter { $0 != id }
                 for key in others { progressByRow[key] = 0 }
             }
-            openId = nil
         }
         draggingRow = id
         dragBase = progress(for: id)
@@ -1049,7 +1120,6 @@ private struct HomeSwipeState {
         withAnimation(.easeOut(duration: 0.16)) {
             progressByRow[id] = expanded ? 1 : 0
         }
-        openId = expanded ? id : nil
         draggingRow = nil
         dragBase = 0
     }
@@ -1059,14 +1129,12 @@ private struct HomeSwipeState {
         withAnimation(.easeOut(duration: 0.16)) {
             progressByRow[id] = 0
         }
-        if openId == id { openId = nil }
     }
 
     mutating func close() {
         withAnimation(.easeOut(duration: 0.16)) {
             progressByRow = [:]
         }
-        openId = nil
         draggingRow = nil
         dragBase = 0
     }
@@ -1085,7 +1153,7 @@ private struct HomeEmptyState: View {
                     .fill(OCTheme.orangeSoft)
                     .frame(width: 96, height: 96)
                 Image(systemName: "bubble.left")
-                    .font(.system(size: 42, weight: .light))
+                    .font(OCFont.regular(42))
                     .foregroundColor(OCTheme.orange)
             }
             Color.clear.frame(height: 18)
@@ -1125,7 +1193,7 @@ private struct HomeErrorState: View {
     var body: some View {
         VStack(spacing: 0) {
             Image(systemName: "exclamationmark.circle")
-                .font(.system(size: 42, weight: .light))
+                .font(OCFont.regular(42))
                 .foregroundColor(OCTheme.secondaryText)
             Color.clear.frame(height: 12)
             Text(message.isEmpty ? "网络异常，请稍后重试" : message)
@@ -1202,17 +1270,14 @@ private struct ConversationActionsSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    /// Android `ConversationActionsDialog` 传的是 `lastPreview(0)`，与自己发的「我：」前缀无关。
     private var subtitle: String {
-        let row = HomeRowBuilder.build(
-            [conversation],
-            meId: AppState.shared.me?.id ?? 0,
-            drafts: [:]
-        )
+        let row = HomeRowBuilder.build([conversation], meId: 0, drafts: [:])
         return row.first?.preview ?? ""
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(conversation.displayTitle)
                     .font(OCFont.semibold(16))
@@ -1221,48 +1286,61 @@ private struct ConversationActionsSheet: View {
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(OCFont.regular(12))
-                        .foregroundColor(OCTheme.secondaryText)
+                        .foregroundColor(OCTheme.creamMuted)
                         .lineLimit(1)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 22)
-            .padding(.top, 24)
-            .padding(.bottom, 10)
+            .padding(.top, 4)
+            .padding(.bottom, 12)
 
-            actionRow(
-                icon: conversation.isPinned ? "pin.slash" : "pin",
-                title: conversation.isPinned ? "取消置顶" : "置顶会话",
-                danger: false,
-                action: onTogglePinned
-            )
-            actionRow(
-                icon: conversation.isMuted ? "bell" : "bell.slash",
-                title: conversation.isMuted ? "取消免打扰" : "消息免打扰",
-                danger: false,
-                action: onToggleMuted
-            )
-            actionRow(
-                icon: "trash",
-                title: "删除会话",
-                danger: true,
-                action: onDelete
-            )
+            // Android JuziActionSheet：白卡分组 + 34 圆底图标 + 60 起点分割线。
+            VStack(spacing: 0) {
+                actionRow(
+                    icon: conversation.isPinned ? "pin.slash" : "pin",
+                    title: conversation.isPinned ? "取消置顶" : "置顶会话",
+                    danger: false,
+                    showsDivider: true,
+                    action: onTogglePinned
+                )
+                actionRow(
+                    icon: conversation.isMuted ? "bell" : "bell.slash",
+                    title: conversation.isMuted ? "取消免打扰" : "消息免打扰",
+                    danger: false,
+                    showsDivider: true,
+                    action: onToggleMuted
+                )
+                actionRow(
+                    icon: "trash",
+                    title: "删除会话",
+                    danger: true,
+                    showsDivider: false,
+                    action: onDelete
+                )
+            }
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
             Button {
                 dismiss()
             } label: {
                 Text("取消")
-                    .font(OCFont.regular(15))
-                    .foregroundColor(OCTheme.secondaryText)
+                    .font(OCFont.medium(15))
+                    .foregroundColor(OCTheme.text)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 46)
+                    .frame(height: 50)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.top, 6)
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.top, 10)
 
             Spacer(minLength: 0)
         }
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(OCTheme.creamSurface)
     }
@@ -1271,43 +1349,60 @@ private struct ConversationActionsSheet: View {
         icon: String,
         title: String,
         danger: Bool,
+        showsDivider: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button {
-            action()
-            dismiss()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(OCFont.iconRegular)
-                    .foregroundColor(danger ? OCTheme.danger : OCTheme.orange)
-                    .frame(width: 24)
-                Text(title)
-                    .font(OCFont.regular(15))
-                    .foregroundColor(danger ? OCTheme.danger : OCTheme.text)
-                Spacer(minLength: 0)
+        VStack(spacing: 0) {
+            Button {
+                action()
+                dismiss()
+            } label: {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(danger ? OCTheme.danger.opacity(0.10) : OCTheme.orangeSoft)
+                        Image(systemName: icon)
+                            .font(OCFont.regular(18))
+                            .foregroundColor(danger ? OCTheme.danger : OCTheme.orange)
+                    }
+                    .frame(width: 34, height: 34)
+
+                    Text(title)
+                        .font(OCFont.regular(15))
+                        .foregroundColor(danger ? OCTheme.danger : OCTheme.text)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 22)
-            .frame(height: 50)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            if showsDivider {
+                Rectangle()
+                    .fill(OCTheme.separator.opacity(0.55))
+                    .frame(height: 0.5)
+                    .padding(.leading, 60)
+            }
         }
-        .buttonStyle(.plain)
     }
 }
 
 // MARK: - 公告详情
 
-/// Android `AnnouncementDetailDialog`：正文最多 420 可滚动，单个「知道了」按钮。
+/// Android `AnnouncementDetailDialog`：白底圆角、标题 17 Bold、正文 14 / 行高 22 最多 420 可滚动，
+/// 「知道了」= 关闭 + 记录「本版公告已读」（与卡片右上角 × 同效果，运营改公告后会重新出现）。
 private struct AnnouncementDetailCard: View {
     let text: String
     let onClose: () -> Void
+    let onDismissOverlay: () -> Void
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.35)
+            OCTheme.dialogScrim
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
-                .onTapGesture { onClose() }
+                .onTapGesture { onDismissOverlay() }
 
             VStack(alignment: .leading, spacing: 0) {
                 Text("公告")
@@ -1319,7 +1414,7 @@ private struct AnnouncementDetailCard: View {
                     Text(text)
                         .font(OCFont.regular(14))
                         .foregroundColor(OCTheme.text)
-                        .lineSpacing(8)
+                        .lineSpacing(22 - 14)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxHeight: 420)
@@ -1339,12 +1434,11 @@ private struct AnnouncementDetailCard: View {
                 .padding(.top, 6)
             }
             .padding(20)
-            .frame(maxWidth: 420)
+            .frame(maxWidth: 440)
             .background(OCTheme.card)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .padding(.horizontal, 32)
         }
-        .transition(.opacity)
     }
 }
 

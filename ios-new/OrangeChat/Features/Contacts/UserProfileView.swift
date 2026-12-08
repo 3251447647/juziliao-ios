@@ -39,6 +39,7 @@ struct UserProfileView: View {
     @State private var momentsError: String?
     @State private var showAllMoments = false
     @State private var chatRoute = false
+    @State private var openingChat = false
     @State private var chatConversationId: Int?
     @State private var memberSettingsRoute = false
 
@@ -597,7 +598,7 @@ struct UserProfileView: View {
                 primaryButton("编辑资料") { app.showToast("请在「我的」页编辑资料") }
             } else if isFriend {
                 HStack(spacing: 10) {
-                    primaryButton("发消息") { openChat() }
+                    primaryButton("发消息", loading: openingChat) { openChat() }
                     outlineButton("设置备注") {
                         remarkDraft = remark
                         showRemarkSheet = true
@@ -720,11 +721,11 @@ struct UserProfileView: View {
         }
     }
 
-    private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func primaryButton(_ title: String, loading: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             ZStack {
                 OCTheme.gradient
-                if submitting {
+                if submitting || loading {
                     ProgressView()
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                 } else {
@@ -738,7 +739,7 @@ struct UserProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
         }
         .buttonStyle(.plain)
-        .disabled(submitting)
+        .disabled(submitting || loading)
     }
 
     private func outlineButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -808,11 +809,13 @@ struct UserProfileView: View {
     }
 
     private func openChat() {
+        guard !openingChat else { return }
         if let existing = app.conversations.first(where: { !$0.isGroup && $0.peerId == userId }) {
             chatConversationId = existing.id
             chatRoute = true
             return
         }
+        openingChat = true
         Task {
             do {
                 let conversation = try await app.openDirectConversation(userId: userId)
@@ -821,6 +824,7 @@ struct UserProfileView: View {
             } catch {
                 app.showToast(OCPageError.text(of: error))
             }
+            openingChat = false
         }
     }
 

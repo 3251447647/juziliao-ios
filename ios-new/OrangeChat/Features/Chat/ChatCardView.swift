@@ -245,7 +245,7 @@ struct ChatCardBubble: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(
-                        isProfileCard ? OCTheme.cardStroke : Color.white.opacity(0.16),
+                        isProfileCard ? OCTheme.cardBorder : Color.white.opacity(0.16),
                         lineWidth: isProfileCard ? 0.6 : 0.5
                     )
             )

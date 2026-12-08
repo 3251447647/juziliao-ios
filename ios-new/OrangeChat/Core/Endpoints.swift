@@ -167,6 +167,7 @@ enum Endpoints {
 
         static let favorites = "/favorites"
         static let stickers = "/stickers"
+        static let appVersion = "/app/version"
         static let wallet = "/wallet"
         static let config = "/config/public"
         static let usersSearch = "/users/search"

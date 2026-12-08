@@ -286,6 +286,14 @@ enum OCTheme {
     )
     /// 资料页头像卡描边
     static let profileHeroBorder = dynamic(light: 0xFFE9D2, dark: 0x3A3026)
+    /// 单聊聊天信息页资料头渐变：`DirectHeaderBrush`
+    static let directHeaderGradient = LinearGradient(
+        colors: [dynamic(light: 0xFFF0DC, dark: 0x241C14), dynamic(light: 0xFFF8EF, dark: 0x1C1813)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+    /// 单聊聊天信息页资料头描边
+    static let directHeaderBorder = dynamic(light: 0xFFE4C8, dark: 0x3A3026)
     /// 在线标识文字 / 靓号商城余额卡描边
     static let onlineText = dynamic(light: 0x2E8B46, dark: 0x5FD37B)
     static let shopCardBorder = dynamic(light: 0xFFE7C8, dark: 0x3A3026)

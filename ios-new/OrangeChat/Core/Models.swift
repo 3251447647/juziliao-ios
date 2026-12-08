@@ -2014,6 +2014,35 @@ struct StickerResponse: Decodable {
     var sticker: Sticker?
 }
 
+// MARK: - App 版本
+
+/// GET /app/version（免登录）：{versionName, versionCode, notes, downloadUrl, force, publishedAt}。
+/// versionCode 用于与本机 CFBundleVersion 比较，versionName / notes 仅作文案展示。
+struct AppVersionInfo: Decodable {
+    var versionName: String = ""
+    var versionCode: Int = 0
+    var notes: String = ""
+    var downloadUrl: String = ""
+    var force: Bool = false
+    var publishedAt: Int64 = 0
+
+    private enum CodingKeys: String, CodingKey {
+        case versionName, versionCode, notes, downloadUrl, force, publishedAt
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        versionName = (try? c.decodeIfPresent(String.self, forKey: .versionName)) ?? ""
+        versionCode = (try? c.decodeIfPresent(Int.self, forKey: .versionCode)) ?? 0
+        notes = (try? c.decodeIfPresent(String.self, forKey: .notes)) ?? ""
+        downloadUrl = (try? c.decodeIfPresent(String.self, forKey: .downloadUrl)) ?? ""
+        force = (try? c.decodeIfPresent(Bool.self, forKey: .force)) ?? false
+        publishedAt = (try? c.decodeIfPresent(Int64.self, forKey: .publishedAt)) ?? 0
+    }
+}
+
 // MARK: - 钱包 / 会员 / 公共配置
 
 /// GET /wallet：{coins, transactions}。

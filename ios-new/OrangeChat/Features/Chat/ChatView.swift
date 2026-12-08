@@ -76,6 +76,10 @@ struct ChatView: View {
     @State private var emojiTab: Int = 0
     @State private var stickers: [Sticker] = []
     @State private var stickersLoading = false
+    @State private var stickerUploading = false
+    @State private var stickerDeleteTarget: Sticker?
+    @State private var showStickerPicker = false
+    @State private var pickedStickerItem: PhotosPickerItem?
     @State private var groupMembers: [MoneyReceiver] = []
     @State private var isAtBottom = true
 
@@ -160,7 +164,13 @@ struct ChatView: View {
                     }
                 } else {
                     NavigationLink {
-                        ChatInfoView(conversationId: conversationId)
+                        ChatInfoView(conversationId: conversationId, onRemoved: {
+                            // 会话被移除时 ChatView 的 .ocConversationRemoved 监听已自行退出，
+                            // 这里只在会话仍在（未命中通知）时补一次退出，避免连退两层。
+                            if app.conversation(id: conversationId) != nil {
+                                dismiss()
+                            }
+                        })
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(OCFont.iconBar)
@@ -891,6 +901,16 @@ struct ChatView: View {
             maxSelectionCount: 9,
             matching: .any(of: [.images, .videos])
         )
+        .photosPicker(
+            isPresented: $showStickerPicker,
+            selection: $pickedStickerItem,
+            matching: .images
+        )
+        .onChange(of: pickedStickerItem) { item in
+            guard let item else { return }
+            pickedStickerItem = nil
+            Task { await uploadSticker(item) }
+        }
     }
 
     /// Android `VoiceHoldBar`：按住说话、上滑取消、松开发送；录音中显示秒数。
@@ -1028,6 +1048,9 @@ struct ChatView: View {
                     loadStickers()
                 }
                 Spacer(minLength: 0)
+                if emojiTab == 1 {
+                    stickerUploadButton
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -1061,6 +1084,53 @@ struct ChatView: View {
         }
         .frame(height: 224)
         .background(OCTheme.card)
+        .alert(
+            "删除表情",
+            isPresented: Binding(
+                get: { stickerDeleteTarget != nil },
+                set: { if !$0 { stickerDeleteTarget = nil } }
+            ),
+            presenting: stickerDeleteTarget
+        ) { sticker in
+            Button("取消", role: .cancel) { stickerDeleteTarget = nil }
+            Button("删除", role: .destructive) {
+                stickerDeleteTarget = nil
+                deleteSticker(sticker)
+            }
+        } message: { _ in
+            Text("确定删除这个自定义表情吗？删除后聊天里已发送的表情不受影响。")
+        }
+    }
+
+    /// Android `EmojiPanel` 右上角上传入口：15 图标 / 13 进度圈 + 12sp Medium「上传」。
+    private var stickerUploadButton: some View {
+        Button {
+            showStickerPicker = true
+        } label: {
+            HStack(spacing: 2) {
+                if stickerUploading {
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                        .scaleEffect(0.65)
+                        .tint(OCTheme.orange)
+                        .frame(width: 13, height: 13)
+                } else {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundColor(OCTheme.orange)
+                        .frame(width: 13, height: 13)
+                }
+                Text(stickerUploading ? "上传中" : "上传")
+                    .font(OCFont.medium(12))
+                    .foregroundColor(OCTheme.orange)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(stickerUploading)
+        .accessibilityLabel("上传表情")
     }
 
     private func emojiTabChip(
@@ -1083,10 +1153,20 @@ struct ChatView: View {
     /// Android `EmojiPanel`（表情包页）：4 列、间距 6、圆角 10；空态一行 12 提示。
     @ViewBuilder
     private var stickersGrid: some View {
-        if stickers.isEmpty {
-            Text(stickersLoading ? "正在加载表情包…" : "还没有自定义表情")
-                .font(.system(size: 12))
+        if stickerUploading {
+            ProgressView()
+                .tint(OCTheme.orange)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if stickers.isEmpty && stickersLoading {
+            ProgressView()
+                .tint(OCTheme.orange)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if stickers.isEmpty {
+            Text("还没有自定义表情，点右上角 + 添加")
+                .font(OCFont.regular(12))
                 .foregroundColor(OCTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             LazyVGrid(
@@ -1094,29 +1174,31 @@ struct ChatView: View {
                 spacing: 6
             ) {
                 ForEach(stickers) { sticker in
-                    Button {
-                        sendSticker(sticker)
-                    } label: {
-                        AsyncImage(url: Endpoints.mediaURL(sticker.url)) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFit()
-                            } else {
-                                OCTheme.fieldBackground
-                            }
+                    AsyncImage(url: Endpoints.mediaURL(sticker.url)) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFit()
+                        } else {
+                            OCTheme.fieldBackground
                         }
-                        .frame(maxWidth: .infinity)
-                        .aspectRatio(1, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(1, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .contentShape(Rectangle())
+                    .onTapGesture { sendSticker(sticker) }
+                    .onLongPressGesture(minimumDuration: 0.45) {
+                        stickerDeleteTarget = sticker
+                    }
+                    .accessibilityLabel("表情")
                 }
             }
             .padding(8)
         }
     }
 
-    private func loadStickers() {
-        guard stickers.isEmpty, !stickersLoading else { return }
+    private func loadStickers(force: Bool = false) {
+        guard !stickersLoading else { return }
+        if !force && !stickers.isEmpty { return }
         stickersLoading = true
         Task {
             do {
@@ -1128,6 +1210,156 @@ struct ChatView: View {
                 // 表情包加载失败不影响聊天。
             }
             stickersLoading = false
+        }
+    }
+
+    // MARK: 表情包上传 / 删除
+
+    private struct StickerUploadPayload {
+        let data: Data
+        let fileName: String
+        let mimeType: String
+        let width: Int
+        let height: Int
+    }
+
+    /// 服务端贴纸上限 2MB（server/src/routes/stickers.js maxStickerBytes）。
+    private static let maxStickerBytes = 2 * 1024 * 1024
+
+    /// Android `MediaRepository.uploadSticker`：GIF/PNG/WebP 原样上传（保留动画与透明），其它图压到 1024。
+    private static func stickerPayload(from data: Data) throws -> StickerUploadPayload {
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        let decoded = UIImage(data: data)
+        let pixel = decoded.map { ImageTool.pixelSize($0) } ?? .zero
+        let width = Int(pixel.width.rounded())
+        let height = Int(pixel.height.rounded())
+
+        if let mime = rawStickerMime(data) {
+            guard data.count <= maxStickerBytes else {
+                throw APIClientError.upload("表情图片不能超过 2MB")
+            }
+            let ext: String
+            switch mime {
+            case "image/gif": ext = "gif"
+            case "image/png": ext = "png"
+            default: ext = "webp"
+            }
+            return StickerUploadPayload(
+                data: data,
+                fileName: "sticker_\(stamp).\(ext)",
+                mimeType: mime,
+                width: width,
+                height: height
+            )
+        }
+
+        guard let decoded, let jpeg = ImageTool.jpegData(decoded, maxDimension: 1024) else {
+            throw APIClientError.upload("图片处理失败，请重新选择")
+        }
+        guard jpeg.count <= maxStickerBytes else {
+            throw APIClientError.upload("表情图片不能超过 2MB")
+        }
+        return StickerUploadPayload(
+            data: jpeg,
+            fileName: "sticker_\(stamp).jpg",
+            mimeType: "image/jpeg",
+            width: width,
+            height: height
+        )
+    }
+
+    /// 按文件头识别需要原样上传的格式；返回 nil 走 JPEG 压缩通道。
+    private static func rawStickerMime(_ data: Data) -> String? {
+        let bytes = [UInt8](data.prefix(12))
+        if bytes.count >= 4,
+           bytes[0] == 0x47, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x38 {
+            return "image/gif"
+        }
+        if bytes.count >= 8,
+           bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 {
+            return "image/png"
+        }
+        if bytes.count >= 12,
+           bytes[0] == 0x52, bytes[1] == 0x49, bytes[2] == 0x46, bytes[3] == 0x46,
+           bytes[8] == 0x57, bytes[9] == 0x45, bytes[10] == 0x42, bytes[11] == 0x50 {
+            return "image/webp"
+        }
+        return nil
+    }
+
+    /// 上传接口回绝对地址，贴纸接口要求 /uploads/... 相对地址（Android `relativeUploadUrl`）。
+    private static func relativeUploadPath(_ raw: String) -> String {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty || value.hasPrefix("/") { return value }
+        guard let origin = Endpoints.originBase?.absoluteString, value.hasPrefix(origin) else {
+            return value
+        }
+        let tail = value.dropFirst(origin.count)
+        return tail.hasPrefix("/") ? String(tail) : "/" + tail
+    }
+
+    private func uploadSticker(_ item: PhotosPickerItem) async {
+        guard !stickerUploading else { return }
+        stickerUploading = true
+        defer { stickerUploading = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self), !data.isEmpty else {
+                throw APIClientError.upload("图片读取失败，请重新选择")
+            }
+            let payload = try Self.stickerPayload(from: data)
+            let uploaded = try await APIClient.shared.upload(
+                data: payload.data,
+                fileName: payload.fileName,
+                mimeType: payload.mimeType
+            )
+            var body: APIClient.JSONBody = ["url": Self.relativeUploadPath(uploaded)]
+            if payload.width > 0, payload.height > 0 {
+                body["width"] = payload.width
+                body["height"] = payload.height
+            }
+            let response: StickerResponse = try await APIClient.shared.post(
+                Endpoints.Path.stickers,
+                body: body
+            )
+            if let created = response.sticker, created.id > 0 {
+                stickers.removeAll { $0.id == created.id }
+                stickers.insert(created, at: 0)
+            } else {
+                loadStickers(force: true)
+            }
+            app.showToast("已添加表情")
+        } catch {
+            app.showToast(stickerErrorText(error))
+        }
+    }
+
+    private func deleteSticker(_ sticker: Sticker) {
+        guard sticker.id > 0 else { return }
+        Task {
+            do {
+                let _: EmptyResponse = try await APIClient.shared.delete(
+                    Endpoints.Path.stickers + "/\(sticker.id)"
+                )
+                stickers.removeAll { $0.id == sticker.id }
+                app.showToast("已删除表情")
+            } catch {
+                app.showToast(stickerErrorText(error))
+            }
+        }
+    }
+
+    /// Android `stickerErrorMessage`：额度与超大文件给专用文案，其余用服务端消息。
+    private func stickerErrorText(_ error: Error) -> String {
+        guard let apiError = error as? APIClientError else {
+            return OCPageError.text(of: error)
+        }
+        switch apiError.code ?? "" {
+        case "STICKER_LIMIT":
+            return "最多保存 50 个表情，请先删除一些"
+        case "STICKER_TOO_LARGE":
+            return "表情图片不能超过 2MB"
+        default:
+            return apiError.message
         }
     }
 

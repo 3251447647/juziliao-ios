@@ -432,7 +432,9 @@ final class AppState: ObservableObject {
         }
     }
 
-    func markAllConversationsRead() async {
+    /// 全部已读；返回是否成功（调用方据此决定提示，与 Android 的成功/失败 snackbar 一致）。
+    @discardableResult
+    func markAllConversationsRead() async -> Bool {
         do {
             let _: EmptyResponse = try await api.post(Endpoints.Path.readAll)
             for index in conversations.indices {
@@ -441,11 +443,13 @@ final class AppState: ObservableObject {
                 conversations[index].atMe = false
             }
             saveConversations()
+            return true
         } catch let error as APIClientError {
             showToast(error.message)
         } catch {
             showToast("网络异常，请稍后重试")
         }
+        return false
     }
 
     func upsertConversation(_ conversation: Conversation) {

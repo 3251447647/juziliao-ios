@@ -4,6 +4,7 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var app: AppState
     @AppStorage("privacyAgreedV1") private var privacyAgreed = false
+    @StateObject private var updateCenter = AppUpdateCenter.shared
     @State private var privacyDeclined = false
 
     var body: some View {
@@ -56,6 +57,34 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: app.toast)
+        .overlay {
+            updateLayer
+        }
+        .animation(.easeInOut(duration: 0.2), value: updateCenter.candidate?.versionCode)
+        .animation(.easeInOut(duration: 0.2), value: updateCenter.dismissed)
+        .task(id: app.me?.id) {
+            guard app.me != nil else { return }
+            // 登录后首启检查一次；回首页的复查在 HomeView 里按节流触发。
+            await updateCenter.checkIfNeeded()
+        }
+    }
+
+    /// 非强制更新弹窗 + 强制更新遮罩：都盖在最上层（含 Tab 栏），与 Android AppRoot 一致。
+    @ViewBuilder
+    private var updateLayer: some View {
+        if app.me != nil, let info = updateCenter.candidate {
+            if info.force {
+                ForcedUpdateOverlay(info: info, onUpdate: { updateCenter.openInstallPage() })
+                    .zIndex(120)
+            } else if !updateCenter.dismissed {
+                AppUpdateDialog(
+                    info: info,
+                    onLater: { updateCenter.dismiss() },
+                    onUpdate: { updateCenter.openInstallPage() }
+                )
+                .zIndex(120)
+            }
+        }
     }
 
     /// 未同意且未点「不同意」时展示；点不同意后保留二次确认与阅读入口，不退出进程。
