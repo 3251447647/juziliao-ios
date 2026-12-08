@@ -79,6 +79,30 @@ struct ChatView: View {
     @State private var groupMembers: [MoneyReceiver] = []
     @State private var isAtBottom = true
 
+    // 顶部横幅：群详情（封禁 / 群主会员到期 / 人数超限）+ 系统通知授权
+    @State private var bannerGroup: Group?
+    @State private var groupRole = ""
+    @State private var notificationsEnabled = true
+    @State private var notifyBannerDismissed = false
+
+    // @ 提及
+    @State private var mentionMembers: [ChatMentionMember] = []
+    @State private var mentionRestricted = false
+    @State private var mentionLoading = false
+    @State private var mentionLoaded = false
+    @State private var mentionSearch = ""
+    @State private var mentionActive = false
+
+    // 号码识别
+    @State private var numberSuggestionDismissed = ""
+    @State private var lookupChoice: ChatLookupChoice?
+    @State private var phoneNumber: String?
+
+    // 卡片跳转 / 导航
+    @State private var routeTarget: ChatRouteTarget?
+    @State private var showRoute = false
+    @State private var callCard: ChatCallCardTarget?
+
     private var meId: Int { app.me?.id ?? 0 }
     private var conversation: Conversation? { app.conversation(id: conversationId) }
     private var isGroup: Bool { conversation?.isGroup ?? false }
@@ -89,12 +113,14 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let conversation, conversation.isBanned {
-                chatAlertBar(
-                    text: "群聊已被封禁：" + banReason(conversation),
-                    danger: true
+            liveSessionBanner
+            if !notificationsEnabled && !notifyBannerDismissed {
+                NotificationOffBanner(
+                    onOpenSettings: { OCPushAuthorization.openSettings() },
+                    onDismiss: { notifyBannerDismissed = true }
                 )
             }
+            groupAlertBanners
             if !pinnedMessages.isEmpty {
                 pinnedBar
             }
@@ -190,6 +216,23 @@ struct ChatView: View {
         }
         .sheet(item: $modal) { item in
             modalContent(item)
+        }
+        .sheet(item: $callCard) { target in
+            ChatCallCardSheet(
+                card: target.card,
+                callerName: target.callerName,
+                calleeName: target.calleeName,
+                onRedial: {
+                    callCard = nil
+                    redialCallCard(target.card)
+                },
+                onClose: { callCard = nil }
+            )
+            .presentationDetents([.height(280)])
+            .presentationDragIndicator(.hidden)
+        }
+        .navigationDestination(isPresented: $showRoute) {
+            routeDestination
         }
         .navigationDestination(isPresented: $showAvatarProfile) {
             if let target = avatarProfileTarget {
@@ -332,6 +375,132 @@ struct ChatView: View {
         let prettyId = (conversation.groupPrettyId ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return !prettyId.isEmpty
+    }
+
+    // MARK: 顶部横幅（对齐 Android LiveSessionBanner / NotificationOffBanner / GroupAlertBanner）
+
+    /// 群通话 / 群会议进行中：`activeCall` 优先，其次 `activeMeeting`，仅群聊展示。
+    @ViewBuilder
+    private var liveSessionBanner: some View {
+        if let conversation, conversation.isGroup, (conversation.groupId ?? 0) > 0 {
+            if let call = conversation.activeCall {
+                LiveSessionBanner(
+                    title: call.starterName ?? "",
+                    isCall: true,
+                    onJoin: { joinLiveSession(isCall: true) }
+                )
+            } else if let meeting = conversation.activeMeeting {
+                LiveSessionBanner(
+                    title: meeting.title ?? "",
+                    isCall: false,
+                    onJoin: { joinLiveSession(isCall: false) }
+                )
+            }
+        }
+    }
+
+    /// 对齐 Android `bannedNow` / `ownerRenewNow` / `memberVipLimitNow` 三段判定。
+    @ViewBuilder
+    private var groupAlertBanners: some View {
+        if let conversation, conversation.isGroup {
+            if conversation.isBanned {
+                GroupAlertBanner(
+                    text: "群聊已被封禁：" + banReason(conversation),
+                    danger: true
+                )
+            }
+            if let group = bannerGroup {
+                let exceeded = (group.memberLimitExceeded ?? false) || (group.ownerRenewRequired ?? false)
+                let isManager = groupManagerNow
+                if exceeded {
+                    let count = group.memberCount ?? conversation.memberCount ?? 0
+                    let limit = group.effectiveMemberLimitValue
+                    if isManager {
+                        GroupAlertBanner(
+                            text: "你的会员已到期，群人数 \(count)/\(limit) 已超出上限，请续费",
+                            actionText: "去续费",
+                            onAction: { openVipShop() }
+                        )
+                    } else {
+                        GroupAlertBanner(
+                            text: "群主会员已到期，群人数 \(count)/\(limit) 已超出上限"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /// 对齐 Android `groupManagerNow`：会话角色 / 群详情角色 / 群主 id 三路兜底。
+    private var groupManagerNow: Bool {
+        guard let conversation, conversation.isGroup else { return false }
+        if conversation.isManager { return true }
+        let role = groupRole.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if role == "owner" || role == "admin" { return true }
+        if let ownerId = conversation.groupOwnerId, ownerId > 0, ownerId == meId { return true }
+        if let ownerId = bannerGroup?.ownerId, ownerId > 0, ownerId == meId { return true }
+        return false
+    }
+
+    /// 拉群详情（成员上限 / 群主会员到期 / 封禁原因）。失败静默，不影响聊天主流程。
+    private func refreshBannerGroup() async {
+        guard let conversation, conversation.isGroup, let groupId = conversation.groupId, groupId > 0 else {
+            bannerGroup = nil
+            groupRole = ""
+            return
+        }
+        do {
+            let detail: GroupDetailResponse = try await APIClient.shared.get(Endpoints.Path.group(groupId))
+            bannerGroup = detail.group
+            groupRole = detail.roleKey.isEmpty ? (conversation.myRole ?? "") : detail.roleKey
+        } catch {
+            bannerGroup = nil
+            groupRole = conversation.myRole ?? ""
+        }
+    }
+
+    private func openVipShop() {
+        routeTarget = .vipShop
+        showRoute = true
+    }
+
+    /// 加入进行中的群通话 / 群会议：走服务端签发的 sfu token 接 WebCallView。
+    private func joinLiveSession(isCall: Bool) {
+        guard let groupId = conversation?.groupId, groupId > 0 else {
+            app.showToast("群信息加载中，请稍后")
+            return
+        }
+        guard !calling else { return }
+        calling = true
+        Task {
+            defer { calling = false }
+            do {
+                // Android 群通话页与群会议页都走 `GET /groups/:id/meeting` 拿 live 会话与 token。
+                let payload = try await CallService.joinGroupMeeting(groupId: groupId)
+                guard let meeting = payload.meeting.id > 0 ? payload.meeting : nil,
+                      let sfu = payload.sfu, sfu.enabled else {
+                    app.showToast(isCall ? "群通话已结束" : "群会议已结束")
+                    return
+                }
+                if isCall {
+                    fullScreen = .groupCall(GroupCallTarget(
+                        id: meeting.id,
+                        groupId: groupId,
+                        sfu: sfu,
+                        title: meeting.starterName ?? ""
+                    ))
+                } else {
+                    fullScreen = .groupMeeting(GroupMeetingTarget(
+                        id: meeting.id,
+                        groupId: groupId,
+                        sfu: sfu,
+                        title: meeting.title ?? ""
+                    ))
+                }
+            } catch {
+                app.showToast((error as? APIClientError)?.message ?? "加入失败，请稍后重试")
+            }
+        }
     }
 
     /// 页面顶部横幅：对齐 Android `GroupAlertBanner`（危险 10% 红底 / 普通橙柔底，行内 14/8）。
@@ -614,6 +783,18 @@ struct ChatView: View {
             if let replyTarget {
                 replyStrip(replyTarget)
             }
+            numberSuggestionBar
+            if mentionActive && !voiceMode {
+                ChatMentionPanel(
+                    members: mentionMembers,
+                    loading: mentionLoading,
+                    restricted: mentionRestricted,
+                    showAll: canMentionAll,
+                    search: $mentionSearch,
+                    onMentionAll: { insertMention("全体成员") },
+                    onSelect: { insertMention($0.displayName) }
+                )
+            }
             if uploadingImages || uploadingVideos || sendingVoice {
                 mediaSendingLine
             }
@@ -630,7 +811,7 @@ struct ChatView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(uploadingImages || sendingVoice)
+                .disabled(uploadingImages || uploadingVideos || sendingVoice)
                 .accessibilityLabel(voiceMode ? "切换到键盘" : "切换到语音")
 
                 if voiceMode {
@@ -783,6 +964,9 @@ struct ChatView: View {
     private var inputField: some View {
         TextField("发消息…", text: $draft, axis: .vertical)
             .focused($inputFocused)
+            .onChange(of: draft) { value in
+                updateMentionState(value)
+            }
             .font(OCFont.bodyLarge)
             .foregroundColor(OCTheme.text)
             .lineLimit(1...4)
@@ -1142,6 +1326,8 @@ struct ChatView: View {
     private func handleAppear() async {
         guard !didLoad else { return }
         didLoad = true
+        notificationsEnabled = await OCPushAuthorization.isEnabled()
+        await refreshBannerGroup()
         if draft.isEmpty {
             let stored = ChatDraftStore.load(conversationId: conversationId)
             if !stored.isEmpty { draft = stored }
@@ -1402,6 +1588,7 @@ struct ChatView: View {
                         object["width"] = info.width
                         object["height"] = info.height
                     }
+                    object["duration"] = info.duration
                 }
                 let content = MediaContent.jsonString(object)
                 _ = try await app.sendMessage(
@@ -1471,7 +1658,7 @@ struct ChatView: View {
     // MARK: 语音
 
     private func startRecording() {
-        guard !recorder.isRecording, !uploadingImages, !sendingVoice else { return }
+        guard !recorder.isRecording, !uploadingImages, !uploadingVideos, !sendingVoice else { return }
         inputFocused = false
         Task {
             let started = await recorder.start()
@@ -1873,6 +2060,7 @@ struct ChatView: View {
                 card: target.card,
                 myUserId: meId
             )
+            .environmentObject(app)
         case .money(let kind):
             ChatMoneySheet(
                 kind: kind,
@@ -1936,6 +2124,20 @@ struct ChatView: View {
                     Task {
                         if groupId > 0 {
                             try? await CallService.endGroupCall(groupId: groupId)
+                        }
+                    }
+                }
+            )
+        case .groupMeeting(let entry):
+            WebCallView(
+                sfu: entry.sfu,
+                title: entry.title,
+                mode: "video",
+                onEnded: {
+                    let groupId = entry.groupId
+                    Task {
+                        if groupId > 0 {
+                            try? await CallService.endGroupMeeting(groupId: groupId)
                         }
                     }
                 }
@@ -2010,6 +2212,390 @@ struct ChatView: View {
             withAnimation(.easeOut(duration: 0.22)) {
                 proxy.scrollTo(target, anchor: .bottom)
             }
+        }
+    }
+
+    // MARK: @ 提及
+
+    /// 群聊且非语音态时，检测光标前 `(^|\s)@查询`，弹出成员候选。
+    private func updateMentionState(_ value: String) {
+        guard isGroup, !voiceMode else {
+            mentionActive = false
+            mentionSearch = ""
+            return
+        }
+        let active = ChatMentionQuery.trailingMentionRange(in: value) != nil
+        if active && !mentionActive {
+            mentionSearch = ""
+            loadMentionCandidates()
+        }
+        mentionActive = active
+        if !active { mentionSearch = "" }
+    }
+
+    private var canMentionAll: Bool { groupManagerNow }
+
+    /// `GET /groups/:id/mention-candidates`（Android `loadMentionCandidates`，首次打开缓存）。
+    private func loadMentionCandidates() {
+        guard !mentionLoaded, !mentionLoading else { return }
+        guard let groupId = conversation?.groupId, groupId > 0 else { return }
+        mentionLoading = true
+        Task {
+            defer { mentionLoading = false }
+            do {
+                let response: ChatMentionCandidatesResponse = try await APIClient.shared.get(
+                    Endpoints.Path.groupMentionCandidates(groupId)
+                )
+                mentionMembers = response.members
+                mentionRestricted = response.restricted
+                mentionLoaded = true
+            } catch {
+                mentionLoaded = false
+            }
+        }
+    }
+
+    /// 选中成员：替换光标前 `@查询` 为 `@昵称 `，关闭面板并重新聚焦。
+    private func insertMention(_ name: String) {
+        let updated = ChatMentionQuery.inserting(name: name, into: draft)
+        draft = updated
+        mentionActive = false
+        mentionSearch = ""
+        inputPanel = .none
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            inputFocused = true
+        }
+    }
+
+    // MARK: 号码识别
+
+    /// 输入内容整体是 6–8 位数字时，在输入栏上方给「加好友 / 开始聊天 / 查看」。
+    @ViewBuilder
+    private var numberSuggestionBar: some View {
+        if let number = detectedNumber, number != numberSuggestionDismissed {
+            ChatNumberSuggestionBar(
+                number: number,
+                onAddFriend: {
+                    routeTarget = .addFriend(number)
+                    showRoute = true
+                },
+                onStartChat: { startChatByNumber(number) },
+                onView: { lookupNumber(number) },
+                onDismiss: { numberSuggestionDismissed = number }
+            )
+        }
+    }
+
+    private var detectedNumber: String? {
+        ChatNumberDetector.number(in: draft)
+    }
+
+    /// 「查看」：先 `/lookup`，命中用户 → 资料页；命中群 → 群资料 / 申请页；都命中弹二选一。
+    private func lookupNumber(_ number: String) {
+        Task {
+            do {
+                let result: ChatLookupResponse = try await APIClient.shared.get(
+                    "/lookup",
+                    query: ["q": number]
+                )
+                let user = result.user
+                let group = result.group
+                switch (user, group) {
+                case let (user?, group?):
+                    lookupChoice = ChatLookupChoice(number: number, user: user, group: group)
+                case let (user?, nil):
+                    openUserProfile(user.id, groupId: nil)
+                case let (nil, group?):
+                    openGroupTarget(group)
+                default:
+                    phoneNumber = number
+                }
+            } catch {
+                phoneNumber = number
+            }
+        }
+    }
+
+    /// 「开始聊天」：命中用户直接建单聊并进入会话；否则按群处理；都未命中提示。
+    private func startChatByNumber(_ number: String) {
+        Task {
+            do {
+                let result: ChatLookupResponse = try await APIClient.shared.get(
+                    "/lookup",
+                    query: ["q": number]
+                )
+                if let user = result.user {
+                    await openDirectChat(userId: user.id)
+                } else if let group = result.group {
+                    openGroupTarget(group)
+                } else {
+                    app.showToast("没有找到 \(number) 对应的用户或群聊")
+                }
+            } catch {
+                app.showToast((error as? APIClientError)?.message ?? "查找失败")
+            }
+        }
+    }
+
+    private func openDirectChat(userId: Int) async {
+        if let existing = app.conversations.first(where: { !$0.isGroup && $0.peerId == userId }) {
+            navigateToChat(existing.id)
+            return
+        }
+        do {
+            let conversation = try await app.openDirectConversation(userId: userId)
+            navigateToChat(conversation.id)
+        } catch {
+            app.showToast(OCPageError.text(of: error))
+        }
+    }
+
+    private func navigateToChat(_ id: Int) {
+        routeTarget = .chat(id)
+        showRoute = true
+    }
+
+    private func openUserProfile(_ userId: Int, groupId: Int?) {
+        routeTarget = .user(userId, groupId)
+        showRoute = true
+    }
+
+    private func openGroupTarget(_ group: GroupSummary) {
+        if group.isMember == true {
+            routeTarget = .group(group.id)
+        } else {
+            routeTarget = .groupApply(group.id, group.requestPending ?? false)
+        }
+        showRoute = true
+    }
+
+    /// 号码二选一弹窗 + 电话号码复制/拨号弹窗（对齐 Android `LookupChoiceDialog` / `PhoneDialog`）。
+    @ViewBuilder
+    private var lookupDialogs: some View {
+        if let choice = lookupChoice {
+            ZStack {
+                OCTheme.dialogScrim
+                    .ignoresSafeArea()
+                    .onTapGesture { lookupChoice = nil }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("找到两个结果")
+                        .font(OCFont.semibold(17))
+                        .foregroundColor(OCTheme.text)
+                    Text("这个号码同时是个人靓号和群靓号，请选择要查看的结果。")
+                        .font(OCFont.regular(12))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.top, 8)
+                    Button {
+                        let user = choice.user
+                        lookupChoice = nil
+                        openUserProfile(user.id, groupId: nil)
+                    } label: {
+                        Text("个人靓号 · \(choice.user.displayName)  \(choice.user.orangeId ?? "")")
+                            .font(OCFont.regular(14))
+                            .foregroundColor(OCTheme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 10)
+                    Button {
+                        let group = choice.group
+                        lookupChoice = nil
+                        openGroupTarget(group)
+                    } label: {
+                        Text("群靓号 · \(choice.group.displayName)  \(choice.group.prettyId ?? "")")
+                            .font(OCFont.regular(14))
+                            .foregroundColor(OCTheme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    HStack {
+                        Spacer(minLength: 0)
+                        Button("取消") { lookupChoice = nil }
+                            .font(OCFont.regular(15))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .padding(.top, 8)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 320)
+                .background(OCTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        if let number = phoneNumber {
+            ZStack {
+                OCTheme.dialogScrim
+                    .ignoresSafeArea()
+                    .onTapGesture { phoneNumber = nil }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("识别到号码")
+                        .font(OCFont.semibold(17))
+                        .foregroundColor(OCTheme.text)
+                    Text(number)
+                        .font(OCFont.semibold(20))
+                        .foregroundColor(OCTheme.text)
+                        .padding(.top, 12)
+                    Text("复制号码或直接拨号")
+                        .font(OCFont.regular(12))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.top, 8)
+                    Button {
+                        UIPasteboard.general.string = number
+                        phoneNumber = nil
+                        app.showToast("号码已复制")
+                    } label: {
+                        Text("复制号码")
+                            .font(OCFont.regular(14))
+                            .foregroundColor(OCTheme.orange)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 6)
+                    HStack(spacing: 16) {
+                        Spacer(minLength: 0)
+                        Button("取消") { phoneNumber = nil }
+                            .font(OCFont.regular(15))
+                            .foregroundColor(OCTheme.secondaryText)
+                        Button("拨号") {
+                            let digits = number.filter { "0123456789+".contains($0) }
+                            if let url = URL(string: "tel://\(digits)") {
+                                UIApplication.shared.open(url)
+                            }
+                            phoneNumber = nil
+                        }
+                        .font(OCFont.regular(15))
+                        .foregroundColor(OCTheme.orange)
+                    }
+                    .padding(.top, 14)
+                }
+                .padding(20)
+                .frame(maxWidth: 300)
+                .background(OCTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        }
+    }
+
+    // MARK: 卡片跳转
+
+    /// 名片 / 群名片 / 群公告 / 通话卡点击：按卡片类型分流（对齐 Android `MessageItem` 四个 onClick）。
+    private func handleCardTap(_ message: Message, card: ChatCardPayload) {
+        switch card.kind {
+        case "user_card":
+            let userId = ChatCardRaw.int(message.content, "userId")
+            if userId > 0 {
+                openUserProfile(userId, groupId: isGroup ? conversation?.groupId : nil)
+            } else {
+                modal = .card(ChatCardTarget(id: message.id, card: card))
+            }
+        case "group_card":
+            guard card.groupId > 0 else {
+                modal = .card(ChatCardTarget(id: message.id, card: card))
+                return
+            }
+            let joined = app.conversations.contains { $0.isGroup && $0.groupId == card.groupId }
+            if joined {
+                routeTarget = .group(card.groupId)
+                showRoute = true
+            } else {
+                routeTarget = .groupApply(card.groupId, false)
+                showRoute = true
+            }
+        case "group_notice":
+            if card.groupId > 0 {
+                routeTarget = .groupNotice(card.groupId)
+                showRoute = true
+            } else {
+                modal = .card(ChatCardTarget(id: message.id, card: card))
+            }
+        case "call", "meeting":
+            callCard = ChatCallCardTarget(
+                id: message.id,
+                card: card,
+                callerName: ChatCardRaw.text(message.content, "callerName"),
+                calleeName: ChatCardRaw.text(message.content, "calleeName")
+            )
+        default:
+            modal = .card(ChatCardTarget(id: message.id, card: card))
+        }
+    }
+
+    /// 通话卡「重新发起」：群会议 → 群会议；群通话 → 群通话；单聊 → 原 callType 重拨。
+    private func redialCallCard(_ card: ChatCardPayload) {
+        if card.kind == "meeting" || card.callType == "group_meeting" {
+            guard let groupId = conversation?.groupId, groupId > 0 else {
+                app.showToast("群信息加载中，请稍后")
+                return
+            }
+            guard groupManagerNow else {
+                app.showToast("仅群主或管理员可发起群会议")
+                return
+            }
+            startGroupMeeting(groupId: groupId)
+            return
+        }
+        if isGroup {
+            startGroupCall()
+            return
+        }
+        guard let peerId = conversation?.peerId, peerId > 0 else {
+            app.showToast("暂时无法发起通话")
+            return
+        }
+        let kind = card.callType.lowercased()
+        startCall(peerId: peerId, video: kind == "video")
+    }
+
+    private func startGroupMeeting(groupId: Int) {
+        guard !calling else { return }
+        calling = true
+        Task {
+            defer { calling = false }
+            do {
+                let payload = try await CallService.startGroupMeeting(
+                    groupId: groupId,
+                    title: conversation?.displayTitle ?? ""
+                )
+                guard let sfu = payload.sfu, sfu.enabled else {
+                    app.showToast("会议服务暂不可用")
+                    return
+                }
+                fullScreen = .groupMeeting(GroupMeetingTarget(
+                    id: payload.meeting.id,
+                    groupId: groupId,
+                    sfu: sfu,
+                    title: payload.meeting.title ?? ""
+                ))
+            } catch {
+                app.showToast((error as? APIClientError)?.message ?? "发起群会议失败")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var routeDestination: some View {
+        switch routeTarget {
+        case .user(let userId, let groupId):
+            UserProfileView(userId: userId, groupId: groupId)
+        case .group(let groupId):
+            GroupProfileView(groupId: groupId)
+        case .groupApply(let groupId, let pending):
+            GroupApplyView(groupId: groupId, initialPending: pending)
+        case .groupNotice(let groupId):
+            GroupNoticeView(groupId: groupId)
+        case .vipShop:
+            VipShopView()
+        case .addFriend(let keyword):
+            AddFriendView(initialKeyword: keyword)
+        case .chat(let id):
+            ChatView(conversationId: id)
+        case .none:
+            EmptyView()
         }
     }
 }
@@ -2140,10 +2726,8 @@ private struct ChatBottomDetector: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.onScrollGeometryChange(for: Bool.self) { geometry in
-                // contentOffset 从 -contentInsets.top 起算：可见窗口底部到内容底部的距离。
-                let bottomGap = geometry.contentSize.height
-                    - (geometry.contentOffset.y + geometry.containerSize.height)
-                    + geometry.contentInsets.bottom
+                // visibleRect.maxY 是当前可见区域底边在内容坐标系里的位置。
+                let bottomGap = geometry.contentSize.height - geometry.visibleRect.maxY
                 return bottomGap <= 36
             } action: { _, newValue in
                 isAtBottom = newValue
@@ -2188,6 +2772,7 @@ private enum ChatFullScreenTarget: Identifiable {
     case camera
     case call(CallPayload)
     case groupCall(GroupCallTarget)
+    case groupMeeting(GroupMeetingTarget)
 
     var id: String {
         switch self {
@@ -2196,6 +2781,7 @@ private enum ChatFullScreenTarget: Identifiable {
         case .camera: return "camera"
         case .call(let payload): return "call-\(payload.call.id)"
         case .groupCall(let entry): return "groupcall-\(entry.id)"
+        case .groupMeeting(let entry): return "groupmeeting-\(entry.id)"
         }
     }
 }
@@ -2239,4 +2825,41 @@ private enum DeleteRequest: Identifiable {
 struct ChatAvatarProfile: Identifiable {
     let id: Int
     var groupId: Int?
+}
+
+// MARK: - 卡片 / 号码 / 导航路由
+
+/// 号码同时命中个人靓号与群靓号时的二选一弹窗数据（对齐 Android `LookupResult`）。
+struct ChatLookupChoice: Identifiable {
+    let number: String
+    let user: User
+    let group: GroupSummary
+    var id: String { number }
+}
+
+/// 聊天页二级页统一路由：同一视图只挂一个 navigationDestination，避免互相覆盖。
+enum ChatRouteTarget {
+    case user(Int, Int?)
+    case group(Int)
+    case groupApply(Int, Bool)
+    case groupNotice(Int)
+    case vipShop
+    case addFriend(String)
+    case chat(Int)
+}
+
+/// 通话卡详情弹层目标：带卡片原始字段里的通话双方昵称。
+struct ChatCallCardTarget: Identifiable {
+    let id: Int
+    let card: ChatCardPayload
+    let callerName: String
+    let calleeName: String
+}
+
+/// 群会议全屏目标（与群通话分开：会议用直播布局，通话用九宫格语音布局）。
+struct GroupMeetingTarget: Identifiable {
+    let id: Int
+    let groupId: Int
+    let sfu: SfuJoin
+    let title: String
 }

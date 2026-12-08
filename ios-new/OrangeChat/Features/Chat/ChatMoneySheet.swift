@@ -434,7 +434,7 @@ struct ChatMoneySheet: View {
                     onSelect(option.id)
                 } label: {
                     Text(option.title)
-                        .font(.system(size: 12.5, weight: selected == option.id ? .semibold : .regular))
+                        .font(selected == option.id ? OCFont.semibold(12.5) : OCFont.regular(12.5))
                         .foregroundColor(selected == option.id ? OCTheme.orange : OCTheme.secondaryText)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -487,7 +487,7 @@ struct ChatMoneySheet: View {
                                             )
                                     )
                                     Text(member.name)
-                                        .font(.system(size: 11))
+                                        .font(OCFont.captionSmall)
                                         .foregroundColor(
                                             selected == member.id ? OCTheme.orange : OCTheme.secondaryText
                                         )
@@ -534,7 +534,7 @@ struct ChatMoneySheet: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: "gift.fill")
-                    .font(.system(size: 18))
+                    .font(OCFont.regular(18))
                     .foregroundColor(OCTheme.orange)
                     .frame(width: 34, height: 34)
                     .background(OCTheme.orangeSoft)
@@ -556,7 +556,7 @@ struct ChatMoneySheet: View {
                     .font(OCFont.bodySmallMedium)
                     .foregroundColor(OCTheme.goldText)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16))
+                    .font(OCFont.regular(16))
                     .foregroundColor(selected ? OCTheme.orange : OCTheme.separator)
             }
             .padding(.horizontal, 14)
@@ -711,14 +711,12 @@ struct ChatMoneySheet: View {
         sendError = nil
         Task {
             if needsPasswordSetup {
-                let failure = await setupPaymentPassword(value)
-                if let failure {
-                    sendError = failure
-                    sending = false
-                    return
+                // 设置失败不一定致命（可能是本地缓存陈旧、实际已设置）：继续尝试发送，
+                // 由发送接口给出最终结论，避免把用户卡在设置步骤。
+                if await setupPaymentPassword(value) == nil {
+                    passwordWasSet = true
+                    showSetupHint = false
                 }
-                passwordWasSet = true
-                showSetupHint = false
             }
             await send(value)
             sending = false

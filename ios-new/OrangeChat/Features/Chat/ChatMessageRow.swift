@@ -99,6 +99,8 @@ struct ChatMessageRow: View {
     let onReplyTap: (Int) -> Void
     /// Android `MessageItem.onAvatarClick`：点非本人头像 push UserProfile(userId, groupId)。
     var onAvatarTap: (() -> Void)? = nil
+    /// 该条消息 @ 了我（含 @全体成员）：气泡用浅蓝底高亮，对齐 Android `mentionOnMine` 语义。
+    var mentionsMe: Bool = false
 
     @State private var suppressTap = false
 
@@ -285,12 +287,12 @@ struct ChatMessageRow: View {
         let decoded = MediaContent.text(from: message.content) ?? raw
         let shown = decoded.isEmpty ? "[空消息]" : decoded
         let reply = message.replyTo
-        return ChatBubble(isMine: isMine, content: {
+        return ChatBubble(isMine: isMine, mentionHighlight: mentionsMe, content: {
             VStack(alignment: .leading, spacing: 6) {
                 if let reply {
                     replyQuote(reply)
                 }
-                Text(shown)
+                Text(ChatMentionDecorator.attributed(shown, isMine: isMine))
                     .font(OCFont.bodyLarge)
                     .lineSpacing(OCLineHeight.bodyLarge)
                     .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
@@ -392,20 +394,20 @@ struct ChatMessageRow: View {
                 ZStack {
                     Color(hex: 0x17171C)
                     Image(systemName: "video.fill")
-                        .font(.system(size: 26, weight: .regular))
+                        .font(OCFont.regular(26))
                         .foregroundColor(.white.opacity(0.20))
                     ZStack {
                         Circle()
                             .fill(Color(hex: 0x8A000000))
                         Image(systemName: "play.fill")
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(OCFont.semibold(20))
                             .foregroundColor(.white)
                             .offset(x: 1)
                     }
                     .frame(width: 52, height: 52)
                     if let seconds = message.duration, seconds > 0 {
                         Text(ChatMedia.durationText(seconds))
-                            .font(.system(size: 10))
+                            .font(OCFont.labelSmall)
                             .foregroundColor(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -589,9 +591,12 @@ private struct ChatReplyQuote: View {
 struct ChatBubble<Content: View>: View {
     let isMine: Bool
     let content: Content
+    /// 被 @ 的气泡用浅蓝底（Android `mentionOnMine`），只在对方气泡上生效。
+    var mentionHighlight: Bool = false
 
-    init(isMine: Bool, @ViewBuilder content: () -> Content) {
+    init(isMine: Bool, mentionHighlight: Bool = false, @ViewBuilder content: () -> Content) {
         self.isMine = isMine
+        self.mentionHighlight = mentionHighlight
         self.content = content()
     }
 
@@ -602,7 +607,9 @@ struct ChatBubble<Content: View>: View {
             .background(
                 isMine
                     ? AnyShapeStyle(OCTheme.bubbleMine)
-                    : AnyShapeStyle(OCTheme.bubbleOther)
+                    : (mentionHighlight
+                        ? AnyShapeStyle(OCTheme.mentionBubble)
+                        : AnyShapeStyle(OCTheme.bubbleOther))
             )
             .clipShape(ChatBubbleShape(isMine: isMine))
     }

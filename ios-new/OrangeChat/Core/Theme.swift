@@ -314,6 +314,8 @@ enum OCTheme {
     static let bubbleMineQuoteFill = Color.white.opacity(0.2)
     /// 我的气泡内被 @ 文字
     static let mentionOnMine = Color(hex: 0xD2E6FF)
+    /// 被 @ 的对方气泡底色（浅蓝，配合 mentionOnMine 的文字高亮）
+    static let mentionBubble = dynamic(light: 0xEAF2FF, dark: 0x1B2740)
     /// 顶部 + 菜单投影
     static let menuShadow = Color.black.opacity(0.22)
     /// 弹窗遮罩（Android Dialog scrim ≈ 35%）

@@ -465,6 +465,7 @@ struct ChatCardDetailSheet: View {
     let card: ChatCardPayload
 
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var app: AppState
     @State private var loading = false
     @State private var errorText: String?
     @State private var redPacket: RedPacketDetail?
@@ -674,7 +675,7 @@ struct ChatCardDetailSheet: View {
         VStack(spacing: 8) {
             if let actionError {
                 Text(actionError)
-                    .font(.system(size: 12))
+                    .font(OCFont.bodySmall)
                     .foregroundColor(OCTheme.danger)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -682,14 +683,14 @@ struct ChatCardDetailSheet: View {
             case "red_packet":
                 if acted, claimAmount > 0 {
                     Text("已领取 \(ChatCardFormat.coin(Double(claimAmount))) 橘子币，可在钱包查看")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(OCFont.medium(13))
                         .foregroundColor(OCTheme.goldText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if claimedBefore {
                     Text(claimAmount > 0
                          ? "已领取 \(ChatCardFormat.coin(Double(claimAmount))) 橘子币"
                          : "你已领取过该红包")
-                        .font(.system(size: 13))
+                        .font(OCFont.bodyCompact)
                         .foregroundColor(OCTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else if canClaimRedPacket {
@@ -723,7 +724,7 @@ struct ChatCardDetailSheet: View {
                     ProgressView().tint(primary ? .white : OCTheme.orange)
                 } else {
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(OCFont.bodyLargeBold)
                         .foregroundColor(primary ? .white : OCTheme.orange)
                 }
             }
@@ -777,6 +778,7 @@ struct ChatCardDetailSheet: View {
             if let detail = response.redPacket {
                 redPacket = detail
             }
+            await app.refreshMe()
         } catch {
             actionError = OCPageError.text(of: error)
         }
@@ -795,6 +797,7 @@ struct ChatCardDetailSheet: View {
             if let detail = response.transfer {
                 transfer = detail
             }
+            await app.refreshMe()
         } catch {
             actionError = OCPageError.text(of: error)
         }
@@ -813,6 +816,7 @@ struct ChatCardDetailSheet: View {
             if let detail = response.transfer {
                 transfer = detail
             }
+            await app.refreshMe()
         } catch {
             actionError = OCPageError.text(of: error)
         }
