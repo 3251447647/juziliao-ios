@@ -77,6 +77,7 @@ struct ForgotPasswordView: View {
                 countdown -= 1
             }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var header: some View {

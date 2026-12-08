@@ -4,5 +4,6 @@ import SwiftUI
 struct UserAgreementView: View {
     var body: some View {
         LegalPageContent(document: .userAgreement)
+        .toolbar(.hidden, for: .tabBar)
     }
 }

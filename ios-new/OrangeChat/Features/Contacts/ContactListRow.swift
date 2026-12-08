@@ -91,6 +91,7 @@ struct OCFeatureRow<Trailing: View>: View {
         .padding(.horizontal, 15)
         .padding(.vertical, 14)
         .contentShape(Rectangle())
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 
@@ -116,6 +117,7 @@ struct OCIconTile: View {
 
     var body: some View {
         OCIconSquare(icon: icon, tint: tint, size: size, corner: size * 0.325, iconSize: size * 0.575)
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 
@@ -165,6 +167,7 @@ struct OCContactRow: View {
         .padding(.horizontal, 16)
         .frame(minHeight: 64)
         .contentShape(Rectangle())
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 
@@ -187,6 +190,7 @@ struct OCListHeader: View {
         .padding(.horizontal, 20)
         .padding(.top, 16)
         .padding(.bottom, 6)
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 
@@ -202,6 +206,7 @@ struct OCHintText: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
             .padding(.horizontal, 24)
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 

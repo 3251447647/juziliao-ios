@@ -124,6 +124,7 @@ struct LegalTextView: View {
                 }
             }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var header: some View {

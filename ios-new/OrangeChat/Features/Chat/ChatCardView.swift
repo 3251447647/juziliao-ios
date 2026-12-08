@@ -501,6 +501,7 @@ struct ChatCardDetailSheet: View {
         .background(OCTheme.background)
         .presentationDetents([.medium, .large])
         .task { await load() }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var header: some View {
@@ -702,6 +703,7 @@ private struct ChatCardInfoRow: View {
                 .fill(OCTheme.separator)
                 .frame(height: 0.5)
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 

@@ -39,6 +39,7 @@ struct VideoPlayerView: View {
         .statusBarHidden(true)
         .onAppear(perform: prepare)
         .onDisappear(perform: teardown)
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var topBar: some View {

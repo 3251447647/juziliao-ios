@@ -318,6 +318,7 @@ struct MomentImageGrid: View {
             }
             .aspectRatio(gridAspect(images.count), contentMode: .fit)
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     /// 单图按容器宽度 72% 展示（对齐 Android `fillMaxWidth(0.72f)`）。
@@ -371,6 +372,7 @@ struct MomentImageThumb: View {
                 .clipped()
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 

@@ -6,6 +6,7 @@ struct SearchGroupDetailView: View {
 
     var body: some View {
         GroupApplyView(groupId: group.id, initialPending: group.requestPending)
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 

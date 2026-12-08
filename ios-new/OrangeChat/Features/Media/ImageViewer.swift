@@ -236,6 +236,7 @@ private struct ZoomableImage: View {
                 await load()
             }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var magnification: some Gesture {

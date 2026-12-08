@@ -60,6 +60,7 @@ struct ForwardPickerView: View {
                 await app.refreshFriends()
             }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var header: some View {

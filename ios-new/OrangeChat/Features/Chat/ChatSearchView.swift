@@ -81,6 +81,7 @@ struct ChatSearchView: View {
                 focused = true
             }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var header: some View {

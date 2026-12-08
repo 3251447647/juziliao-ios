@@ -28,6 +28,7 @@ struct LoginView: View {
                 legalDocument = nil
             }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var loginPage: some View {

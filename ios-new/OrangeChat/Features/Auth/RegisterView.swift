@@ -91,6 +91,7 @@ struct RegisterView: View {
                 countdown -= 1
             }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var header: some View {
@@ -454,5 +455,6 @@ struct InlineError: View {
                 .padding(.leading, 4)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 }

@@ -224,6 +224,7 @@ struct ChatView: View {
                 recorder.cancel()
             }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     // MARK: 工具栏
@@ -1562,6 +1563,7 @@ private struct ChatTimeDivider: View {
             .foregroundColor(OCTheme.secondaryText)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 
@@ -1576,6 +1578,7 @@ private struct ChatSystemLine: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
+        .toolbar(.hidden, for: .tabBar)
     }
 }
 

@@ -86,6 +86,7 @@ struct MomentComposerView: View {
         .onChange(of: pickerItems) { _ in
             loadPickedImages()
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var editorCard: some View {

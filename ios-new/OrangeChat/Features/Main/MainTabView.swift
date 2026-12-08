@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// 主框架：四个 Tab。
+///
+/// 底部 Tab 栏只在四个根页面（首页 / 通讯录 / 发现 / 我的）显示，
+/// 二级页面各自在 body 末尾声明 `.toolbar(.hidden, for: .tabBar)` 隐藏。
 @MainActor
 struct MainTabView: View {
     @EnvironmentObject private var app: AppState
@@ -39,6 +43,7 @@ struct MainTabView: View {
             }
             .tag(3)
         }
-        .tint(OCTheme.primary)
+        .tint(OCTheme.orange)
     }
+
 }

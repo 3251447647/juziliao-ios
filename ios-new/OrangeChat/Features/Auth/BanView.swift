@@ -32,6 +32,7 @@ struct BanView: View {
         }
         .background(OCTheme.background.ignoresSafeArea())
         .task { await load() }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var hero: some View {

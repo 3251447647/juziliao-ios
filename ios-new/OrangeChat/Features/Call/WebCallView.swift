@@ -52,6 +52,7 @@ struct WebCallView: View {
             UIApplication.shared.isIdleTimerDisabled = false
             if !ended { onEnded?() }
         }
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var callURL: URL? {
