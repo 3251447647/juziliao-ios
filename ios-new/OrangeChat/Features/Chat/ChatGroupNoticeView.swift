@@ -7,9 +7,6 @@ import UIKit
 struct ChatGroupNoticeView: View {
     let groupId: Int
 
-    @EnvironmentObject private var app: AppState
-    @Environment(\.dismiss) private var dismiss
-
     @State private var group: Group?
     @State private var loading = true
     @State private var errorText: String?
@@ -23,7 +20,6 @@ struct ChatGroupNoticeView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OCAppTopBar(title: "群公告", onBack: { dismiss() }) { EmptyView() }
             ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if loading {
@@ -65,6 +61,11 @@ struct ChatGroupNoticeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(OCTheme.background)
+        .navigationTitle("群公告")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(OCTheme.card, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
         .overlay {
             if let previewImage {
                 ZStack {

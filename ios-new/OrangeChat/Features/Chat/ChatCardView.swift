@@ -25,6 +25,7 @@ struct ChatCardPayload {
     let groupName: String
     let groupNo: String
     let orangeId: String
+    let avatar: String
     let redPacketId: Int
     let transferId: Int
     let giftOrderId: Int
@@ -65,6 +66,7 @@ struct ChatCardPayload {
             groupName: text(object["groupName"]) ?? text(object["name"]) ?? "",
             groupNo: text(object["groupNo"]) ?? "",
             orangeId: text(object["orangeId"]) ?? "",
+            avatar: text(object["avatar"]) ?? "",
             redPacketId: intValue(object["redPacketId"]) ?? 0,
             transferId: intValue(object["transferId"]) ?? 0,
             giftOrderId: intValue(object["giftOrderId"]) ?? 0,
@@ -225,17 +227,27 @@ struct ChatCardBubble: View {
     let isMine: Bool
     let onTap: () -> Void
 
+    /// 个人名片 / 群名片是白底资料卡（Android UserCardBubble/GroupCardBubble：宽 236、内边距自带）。
+    private var isProfileCard: Bool { card.kind == "user_card" || card.kind == "group_card" }
+
     var body: some View {
         Button(action: onTap) {
             ZStack {
-                cardBackground
-                cardContent
+                if isProfileCard {
+                    cardContent
+                } else {
+                    cardBackground
+                    cardContent
+                }
             }
-            .frame(width: 206, height: card.bubbleHeight)
+            .frame(width: isProfileCard ? 236 : 206, height: isProfileCard ? nil : card.bubbleHeight)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.white.opacity(0.16), lineWidth: 0.5)
+                    .stroke(
+                        isProfileCard ? OCTheme.cardStroke : Color.white.opacity(0.16),
+                        lineWidth: isProfileCard ? 0.6 : 0.5
+                    )
             )
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
@@ -273,8 +285,24 @@ struct ChatCardBubble: View {
         case "red_packet": redPacketContent
         case "transfer": transferContent
         case "gift": giftContent
-        case "user_card": profileContent(icon: "person.crop.circle", label: "个人名片", name: card.displayName)
-        case "group_card": profileContent(icon: "person.3.fill", label: "群名片", name: card.groupName.isEmpty ? card.name : card.groupName)
+        case "user_card":
+            profileCard(
+                name: card.displayName,
+                subtitle: card.orangeId,
+                pretty: card.kind == "user_card",
+                size: 48,
+                corner: 24,
+                label: "个人名片"
+            )
+        case "group_card":
+            profileCard(
+                name: card.groupName.isEmpty ? card.name : card.groupName,
+                subtitle: card.groupNo,
+                pretty: false,
+                size: 56,
+                corner: 16,
+                label: "群名片"
+            )
         case "call": callContent
         case "meeting": meetingContent
         case "group_notice": noticeContent
@@ -366,6 +394,64 @@ struct ChatCardBubble: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 对齐 Android `UserCardBubble` / `GroupCardBubble`：
+    /// 白底卡 236 宽、圆角 16、0.6 描边、内边距 10/11，左侧头像 + 昵称/号码 + 右侧紫标与箭头。
+    private func profileCard(
+        name: String,
+        subtitle: String,
+        pretty: Bool,
+        size: CGFloat,
+        corner: CGFloat,
+        label: String
+    ) -> some View {
+        HStack(spacing: 0) {
+            OCAvatar(
+                url: card.avatar,
+                size: size,
+                corner: corner,
+                name: name,
+                isGroup: label == "群名片"
+            )
+            Spacer().frame(width: 10)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(name.isEmpty ? "橘子聊用户" : name)
+                    .font(OCFont.semibold(15))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+                Spacer().frame(height: 6)
+                if pretty && !subtitle.isEmpty {
+                    OCCompactPrettyBadge(number: subtitle, showNumber: true)
+                } else if !subtitle.isEmpty {
+                    Text(label == "个人名片" ? "橘子号 \(subtitle)" : "群号 \(subtitle)")
+                        .font(OCFont.regular(11))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer().frame(width: 6)
+            VStack(alignment: .trailing, spacing: 6) {
+                Text(label)
+                    .font(OCFont.medium(10))
+                    .foregroundColor(OCTheme.groupPretty)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(OCTheme.groupPretty.opacity(0.08))
+                    .clipShape(Capsule())
+                Image(systemName: "chevron.right")
+                    .font(OCFont.regular(14))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 24, height: 24)
+                    .background(OCTheme.background)
+                    .clipShape(Circle())
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(OCTheme.card)
     }
 
     private func profileContent(icon: String, label: String, name: String) -> some View {

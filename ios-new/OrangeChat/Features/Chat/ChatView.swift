@@ -102,8 +102,6 @@ struct ChatView: View {
     @State private var routeTarget: ChatRouteTarget?
     @State private var showRoute = false
     @State private var callCard: ChatCallCardTarget?
-    @State private var showNoticeSheet = false
-    @State private var noticeSheetGroupId: Int?
 
     private var meId: Int { app.me?.id ?? 0 }
     private var conversation: Conversation? { app.conversation(id: conversationId) }
@@ -235,11 +233,6 @@ struct ChatView: View {
         }
         .navigationDestination(isPresented: $showRoute) {
             routeDestination
-        }
-        .navigationDestination(isPresented: $showNoticeSheet) {
-            if let groupId = noticeSheetGroupId {
-                ChatGroupNoticeView(groupId: groupId)
-            }
         }
         .navigationDestination(isPresented: $showAvatarProfile) {
             if let target = avatarProfileTarget {
@@ -800,7 +793,9 @@ struct ChatView: View {
             if let replyTarget {
                 replyStrip(replyTarget)
             }
-            numberSuggestionBar
+            if detectedNumber != nil && detectedNumber != numberSuggestionDismissed {
+                numberSuggestionBar
+            }
             if mentionActive && !voiceMode {
                 ChatMentionPanel(
                     members: mentionMembers,
@@ -871,6 +866,9 @@ struct ChatView: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 6)
+            .onChange(of: draft) { value in
+                updateMentionState(value)
+            }
 
             switch inputPanel {
             case .emoji:
@@ -2284,7 +2282,8 @@ struct ChatView: View {
 
     // MARK: 号码识别
 
-    /// 输入内容整体是 6–8 位数字时，在输入栏上方给「加好友 / 开始聊天 / 查看」。
+    /// 输入内容整体是 6–8 位数字（与 Android `lookupRegex` 同口径）时，
+    /// 在输入栏上方给出「加好友 / 开始聊天 / 查看」三个入口。
     @ViewBuilder
     private var numberSuggestionBar: some View {
         if let number = detectedNumber, number != numberSuggestionDismissed {
@@ -2305,7 +2304,8 @@ struct ChatView: View {
         ChatNumberDetector.number(in: draft)
     }
 
-    /// 「查看」：先 `/lookup`，命中用户 → 资料页；命中群 → 群资料 / 申请页；都命中弹二选一。
+    /// 「查看」：先 `/lookup`，命中已入群的群优先给群资料页，
+    /// 命中用户 → 资料页；未入群 → 群申请页；用户与群都命中且群未入群时弹二选一。
     private func lookupNumber(_ number: String) {
         Task {
             do {
@@ -2316,6 +2316,8 @@ struct ChatView: View {
                 let user = result.user
                 let group = result.group
                 switch (user, group) {
+                case let (user?, group?) where group.isMember == true:
+                    openGroupTarget(group)
                 case let (user?, group?):
                     lookupChoice = ChatLookupChoice(number: number, user: user, group: group)
                 case let (user?, nil):
@@ -2367,6 +2369,12 @@ struct ChatView: View {
 
     private func navigateToChat(_ id: Int) {
         routeTarget = .chat(id)
+        showRoute = true
+    }
+
+    /// 群公告卡片点击：push 群公告页（对齐 Android `Route.GroupNotice(groupId)`）。
+    private func showNoticeGroup(_ groupId: Int) {
+        routeTarget = .groupNotice(groupId)
         showRoute = true
     }
 
@@ -2505,11 +2513,11 @@ struct ChatView: View {
             if userId > 0 {
                 openUserProfile(userId, groupId: isGroup ? conversation?.groupId : nil)
             } else {
-                modal = .card(ChatCardTarget(id: message.id, card: card))
+                app.showToast("名片缺少用户信息，暂时无法打开")
             }
         case "group_card":
             guard card.groupId > 0 else {
-                modal = .card(ChatCardTarget(id: message.id, card: card))
+                app.showToast("群名片缺少群信息，暂时无法打开")
                 return
             }
             let joined = app.conversations.contains { $0.isGroup && $0.groupId == card.groupId }
@@ -2522,8 +2530,7 @@ struct ChatView: View {
             }
         case "group_notice":
             if card.groupId > 0 {
-                noticeSheetGroupId = card.groupId
-                showNoticeSheet = true
+                showNoticeGroup(card.groupId)
             } else {
                 modal = .card(ChatCardTarget(id: message.id, card: card))
             }
@@ -2539,7 +2546,7 @@ struct ChatView: View {
         }
     }
 
-    /// 通话卡「重新发起」：群会议 → 群会议；群通话 → 群通话；单聊 → 原 callType 重拨。
+    /// 通话卡「重新发起」：群会议 → 进群会议发起页；群通话 → 群通话；单聊 → 原 callType 重拨。
     private func redialCallCard(_ card: ChatCardPayload) {
         if card.kind == "meeting" || card.callType == "group_meeting" {
             guard let groupId = conversation?.groupId, groupId > 0 else {
@@ -2550,7 +2557,7 @@ struct ChatView: View {
                 app.showToast("仅群主或管理员可发起群会议")
                 return
             }
-            startGroupMeeting(groupId: groupId)
+            startGroupMeeting(groupId: groupId, topic: card.topic)
             return
         }
         if isGroup {
@@ -2565,15 +2572,16 @@ struct ChatView: View {
         startCall(peerId: peerId, video: kind == "video")
     }
 
-    private func startGroupMeeting(groupId: Int) {
+    private func startGroupMeeting(groupId: Int, topic: String = "") {
         guard !calling else { return }
         calling = true
         Task {
             defer { calling = false }
             do {
+                let title = topic.isEmpty ? (conversation?.displayTitle ?? "") : topic
                 let payload = try await CallService.startGroupMeeting(
                     groupId: groupId,
-                    title: conversation?.displayTitle ?? ""
+                    title: title
                 )
                 guard let sfu = payload.sfu, sfu.enabled else {
                     app.showToast("会议服务暂不可用")
@@ -2593,24 +2601,7 @@ struct ChatView: View {
 
     @ViewBuilder
     private var routeDestination: some View {
-        switch routeTarget {
-        case .user(let userId, let groupId):
-            UserProfileView(userId: userId, groupId: groupId)
-        case .group(let groupId):
-            GroupProfileView(groupId: groupId)
-        case .groupApply(let groupId, let pending):
-            GroupApplyView(groupId: groupId, initialPending: pending)
-        case .groupNotice(let groupId):
-            ChatGroupNoticeView(groupId: groupId)
-        case .vipShop:
-            VipShopView()
-        case .addFriend(let keyword):
-            AddFriendView(initialKeyword: keyword)
-        case .chat(let id):
-            ChatView(conversationId: id)
-        default:
-            EmptyView()
-        }
+        ChatRouteView(target: routeTarget, onChat: { navigateToChat($0) })
     }
 }
 

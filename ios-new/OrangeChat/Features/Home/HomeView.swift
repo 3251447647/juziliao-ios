@@ -409,28 +409,37 @@ struct HomeView: View {
     /// 点正文进详情、右上角 × 单独关闭。
     private func announcementCard(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 9) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(OCTheme.orangeSoft)
-                Image(systemName: "megaphone.fill")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(OCTheme.orange)
-            }
-            .frame(width: 26, height: 26)
+            Button {
+                showAnnouncementDetail = true
+            } label: {
+                HStack(alignment: .top, spacing: 9) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(OCTheme.orangeSoft)
+                        Image(systemName: "megaphone.fill")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(OCTheme.orange)
+                    }
+                    .frame(width: 26, height: 26)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text("公告")
-                    .font(OCFont.bodyCompactSemibold)
-                    .foregroundColor(OCTheme.text)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("公告")
+                            .font(OCFont.bodyCompactSemibold)
+                            .foregroundColor(OCTheme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(text)
+                            .font(OCFont.bodySmall)
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineSpacing(OCLineHeight.bodySmall)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(text)
-                    .font(OCFont.bodySmall)
-                    .foregroundColor(OCTheme.secondaryText)
-                    .lineSpacing(OCLineHeight.bodySmall)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
 
             Button {
                 dismissAnnouncement()
@@ -453,8 +462,6 @@ struct HomeView: View {
             RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous)
                 .stroke(OCTheme.creamBorder, lineWidth: 1)
         )
-        .contentShape(Rectangle())
-        .onTapGesture { showAnnouncementDetail = true }
     }
 
     // MARK: ＋ 菜单
