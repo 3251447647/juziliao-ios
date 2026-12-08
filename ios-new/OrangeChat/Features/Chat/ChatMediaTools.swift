@@ -64,9 +64,10 @@ enum ChatVideoMeta {
 }
 
 /// 「拍摄」：系统相机拍照，返回 JPEG（UIImagePickerController 不支持拍摄视频，视频走相册）。
+/// 关闭交给调用方控制 `fullScreen`，避免在 UIKit 代理里依赖 SwiftUI 的 dismiss 环境。
 struct ChatCameraPicker: UIViewControllerRepresentable {
     let onImage: (UIImage) -> Void
-    @Environment(\.dismiss) private var dismiss
+    let onFinish: () -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
@@ -79,16 +80,16 @@ struct ChatCameraPicker: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onImage: onImage, dismiss: dismiss)
+        Coordinator(onImage: onImage, onFinish: onFinish)
     }
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
         private let onImage: (UIImage) -> Void
-        private let dismiss: DismissAction
+        private let onFinish: () -> Void
 
-        init(onImage: @escaping (UIImage) -> Void, dismiss: DismissAction) {
+        init(onImage: @escaping (UIImage) -> Void, onFinish: @escaping () -> Void) {
             self.onImage = onImage
-            self.dismiss = dismiss
+            self.onFinish = onFinish
         }
 
         func imagePickerController(
@@ -98,11 +99,11 @@ struct ChatCameraPicker: UIViewControllerRepresentable {
             if let image = info[.originalImage] as? UIImage {
                 onImage(image)
             }
-            dismiss()
+            onFinish()
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            dismiss()
+            onFinish()
         }
     }
 }

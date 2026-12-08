@@ -981,6 +981,7 @@ struct FriendQuestionOverlay: View {
 // MARK: - 分享名片
 
 /// 分享个人名片：选好友 → POST /users/{id}/share，逐条统计成功/失败。
+/// 对齐 Android `ShareFriendCardDialog`：22 圆角弹窗、标题 18 Bold、复选框 + 38 头像、底部已选计数 + 取消/分享。
 struct ShareFriendCardSheet: View {
     @EnvironmentObject private var app: AppState
     let userId: Int
@@ -989,80 +990,146 @@ struct ShareFriendCardSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selected = Set<Int>()
     @State private var sending = false
+    @State private var maxCount = 10
+    @State private var loaded = false
 
     private var friends: [Friend] {
         app.friends.filter { $0.user.id != userId }
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if friends.isEmpty {
-                    OCEmptyState(icon: "person.2", title: "还没有可分享的好友")
-                        .frame(maxHeight: .infinity)
-                } else {
-                    List {
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "分享好友名片", onBack: { dismiss() })
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    Text("选择好友，名片会以卡片消息发送给对方")
+                        .font(OCFont.regular(12))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                    if friends.isEmpty {
+                        Text("还没有可分享的好友")
+                            .font(OCFont.regular(13))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 60)
+                    } else {
                         ForEach(friends) { friend in
                             Button {
-                                if selected.contains(friend.user.id) {
-                                    selected.remove(friend.user.id)
-                                } else {
-                                    selected.insert(friend.user.id)
-                                }
+                                toggle(friend.user.id)
                             } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: selected.contains(friend.user.id) ? "checkmark.circle.fill" : "circle")
-                                        .font(OCFont.regular(18))
-                                        .foregroundColor(selected.contains(friend.user.id) ? OCTheme.orange : OCTheme.secondaryText)
+                                    Image(
+                                        systemName: selected.contains(friend.user.id)
+                                            ? "checkmark.square.fill"
+                                            : "square"
+                                    )
+                                    .font(OCFont.regular(19))
+                                    .foregroundColor(
+                                        selected.contains(friend.user.id)
+                                            ? OCTheme.orange
+                                            : OCTheme.secondaryText
+                                    )
                                     OCAvatar(
                                         url: friend.user.avatar,
-                                        size: 40,
-                                        corner: 12,
+                                        size: 38,
+                                        corner: 11,
                                         name: friend.displayName
                                     )
-                                    Text(friend.displayName)
-                                        .font(OCFont.bodyMedium)
-                                        .foregroundColor(OCTheme.text)
-                                        .lineLimit(1)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(friend.displayName)
+                                            .font(OCFont.medium(14))
+                                            .foregroundColor(OCTheme.text)
+                                            .lineLimit(1)
+                                        let signature = (friend.user.signature ?? "")
+                                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                                        if !signature.isEmpty {
+                                            Text(signature)
+                                                .font(OCFont.regular(10))
+                                                .foregroundColor(OCTheme.secondaryText)
+                                                .lineLimit(1)
+                                        }
+                                    }
                                     Spacer(minLength: 0)
                                 }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 7)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .listRowBackground(OCTheme.card)
+                            OCRowDivider(inset: 16)
                         }
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .background(OCTheme.background)
                 }
-
-                Button {
-                    share()
-                } label: {
-                    Text(sending ? "分享中…" : "分享给 \(selected.count) 位好友")
-                        .font(OCFont.semibold(15))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(OCTheme.gradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(selected.isEmpty || sending)
-                .opacity(selected.isEmpty ? 0.5 : 1)
-                .padding(16)
+                .padding(.bottom, 14)
             }
-            .background(OCTheme.background)
-            .navigationTitle("分享名片")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("关闭") { dismiss() }
-                }
+            bottomBar
+        }
+        .background(OCTheme.background)
+        .task {
+            guard !loaded else { return }
+            loaded = true
+            if let config: PublicConfig = try? await APIClient.shared.get(Endpoints.Path.config),
+               config.groupShareMaxCount > 0 {
+                maxCount = min(max(config.groupShareMaxCount, 1), 50)
             }
         }
-        .presentationDetents([.medium, .large])
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 8) {
+            Text("已选 \(selected.count)/\(maxCount)")
+                .font(OCFont.regular(12))
+                .foregroundColor(selected.count >= maxCount ? OCTheme.danger : OCTheme.secondaryText)
+            Spacer(minLength: 0)
+            Button {
+                dismiss()
+            } label: {
+                Text("取消")
+                    .font(OCFont.regular(14))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(sending)
+            Button {
+                share()
+            } label: {
+                Text(sending ? "分享中…" : "分享")
+                    .font(OCFont.semibold(14))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 9)
+                    .background(
+                        selected.isEmpty || sending
+                            ? OCTheme.orange.opacity(0.45)
+                            : OCTheme.orange
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(selected.isEmpty || sending)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(OCTheme.card)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
+        }
+    }
+
+    private func toggle(_ userId: Int) {
+        if selected.contains(userId) {
+            selected.remove(userId)
+        } else if selected.count >= maxCount {
+            app.showToast("最多选择 \(maxCount) 位好友")
+        } else {
+            selected.insert(userId)
+        }
     }
 
     private func share() {
@@ -1107,7 +1174,8 @@ struct ReportUserSheet: View {
     private let reasons = ["色情低俗", "诈骗欺诈", "骚扰辱骂", "违法违规", "其他"]
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "举报用户", onBack: { if !submitting { dismiss() } })
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("请选择举报原因，可补充说明")
@@ -1184,17 +1252,8 @@ struct ReportUserSheet: View {
                 }
                 .padding(20)
             }
-            .background(OCTheme.background)
-            .navigationTitle("举报用户")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("取消") { dismiss() }
-                        .disabled(submitting)
-                }
-            }
         }
-        .presentationDetents([.large])
+        .background(OCTheme.background)
     }
 
     private func submit() {
