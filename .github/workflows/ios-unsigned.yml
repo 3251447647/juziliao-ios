@@ -47,7 +47,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ios-new/build
-          key: dd-${{ runner.os }}-${{ hashFiles('ios-new/project.yml') }}-${{ github.sha }}
+          key: dd-${{ runner.os }}-${{ hashFiles('ios-new/project.yml') }}
           restore-keys: |
             dd-${{ runner.os }}-${{ hashFiles('ios-new/project.yml') }}-
             dd-${{ runner.os }}-
@@ -60,7 +60,7 @@ jobs:
           xcodebuild \
             -project OrangeChat.xcodeproj \
             -scheme OrangeChat \
-            -configuration Release \
+            -configuration Debug \
             -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
@@ -70,6 +70,8 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
+            SWIFT_COMPILATION_MODE=singlefile \
+            SWIFT_ENABLE_BATCH_MODE=NO \
             build 2>&1 | tee /tmp/build.log
           # 有 error 直接失败，避免产出带语法问题的包。
           if grep -qE ": error: " /tmp/build.log; then
@@ -81,7 +83,7 @@ jobs:
       - name: Verify app bundle
         run: |
           set -euo pipefail
-          APP=$(find ios-new/build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          APP=$(find ios-new/build/Build/Products/Debug-iphoneos -maxdepth 1 -name "*.app" | head -1)
           if [ -z "$APP" ]; then echo "未找到 .app"; exit 1; fi
           echo "APP=$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")" >> "$GITHUB_ENV"
           EXP=$(/usr/libexec/PlistBuddy -c "Print CFBundleExecutable" "$APP/Info.plist")
