@@ -46,17 +46,26 @@ enum ChatVideoMeta {
         let seconds = max(1, Int(rawSeconds.rounded()))
         var width = 0
         var height = 0
-        if let tracks = try? await asset.loadTracks(withMediaType: .video), let track = tracks.first {
-            if let size = try? await track.load(.naturalSize) {
+        var tracks: [AVAssetTrack] = []
+        do {
+            tracks = try await asset.loadTracks(withMediaType: .video)
+        } catch {
+            tracks = []
+        }
+        if let track = tracks.first {
+            do {
+                let size = try await track.load(.naturalSize)
                 width = Int(abs(size.width).rounded())
                 height = Int(abs(size.height).rounded())
+            } catch {
+                width = 0
+                height = 0
             }
-            if let transform = try? await track.load(.preferredTransform) {
-                let rotated = transform.a == 0 && transform.b == 1 && transform.c == -1 && transform.d == 0
-                let flipped = transform.a == 0 && transform.b == -1 && transform.c == 1 && transform.d == 0
-                if (rotated || flipped), width > 0, height > 0 {
-                    swap(&width, &height)
-                }
+            let transform = (try? await track.load(.preferredTransform)) ?? .identity
+            let rotated = transform.a == 0 && transform.b == 1 && transform.c == -1 && transform.d == 0
+            let flipped = transform.a == 0 && transform.b == -1 && transform.c == 1 && transform.d == 0
+            if (rotated || flipped), width > 0, height > 0 {
+                swap(&width, &height)
             }
         }
         return VideoInfo(duration: seconds, width: width, height: height)
