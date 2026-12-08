@@ -171,69 +171,69 @@ struct GroupManageView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task {
-                await load()
+            await load()
+            await loadRequests()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
+            let changed = GroupEvents.groupId(from: note)
+            guard changed == 0 || changed == groupId else { return }
+            Task {
+                await load(force: true)
                 await loadRequests()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
-                let changed = GroupEvents.groupId(from: note)
-                guard changed == 0 || changed == groupId else { return }
-                Task {
-                    await load(force: true)
-                    await loadRequests()
-                }
+        }
+        .overlay {
+            if showTransfer, let detail {
+                OCTransferOwnerOverlay(
+                    detail: detail,
+                    meId: meId,
+                    onDismiss: { showTransfer = false },
+                    onConfirm: { member in
+                        showTransfer = false
+                        transferOwner(member)
+                    }
+                )
             }
-            .overlay {
-                if showTransfer, let detail {
-                    OCTransferOwnerOverlay(
-                        detail: detail,
-                        meId: meId,
-                        onDismiss: { showTransfer = false },
-                        onConfirm: { member in
-                            showTransfer = false
-                            transferOwner(member)
-                        }
-                    )
-                }
-                if showLeaveConfirm {
-                    OCConfirmOverlay(
-                        title: "退出群聊",
-                        message: "退出后将不再接收该群消息，聊天记录仍保留在本机。",
-                        confirmText: "退出",
-                        danger: true,
-                        onConfirm: {
-                            showLeaveConfirm = false
-                            leaveGroup()
-                        },
-                        onDismiss: { showLeaveConfirm = false }
-                    )
-                }
-                if showDisbandConfirm {
-                    OCConfirmOverlay(
-                        title: "解散群聊",
-                        message: "解散后群聊将被删除，所有成员将被移出，且无法恢复。",
-                        confirmText: "解散",
-                        danger: true,
-                        onConfirm: {
-                            showDisbandConfirm = false
-                            disbandGroup()
-                        },
-                        onDismiss: { showDisbandConfirm = false }
-                    )
-                }
-                if showDeleteChatConfirm {
-                    OCConfirmOverlay(
-                        title: "删除聊天记录",
-                        message: "删除后聊天记录将从本机移除，群聊仍保留。",
-                        confirmText: "删除",
-                        danger: true,
-                        onConfirm: {
-                            showDeleteChatConfirm = false
-                            deleteChat()
-                        },
-                        onDismiss: { showDeleteChatConfirm = false }
-                    )
-                }
+            if showLeaveConfirm {
+                OCConfirmOverlay(
+                    title: "退出群聊",
+                    message: "退出后将不再接收该群消息，聊天记录仍保留在本机。",
+                    confirmText: "退出",
+                    danger: true,
+                    onConfirm: {
+                        showLeaveConfirm = false
+                        leaveGroup()
+                    },
+                    onDismiss: { showLeaveConfirm = false }
+                )
             }
+            if showDisbandConfirm {
+                OCConfirmOverlay(
+                    title: "解散群聊",
+                    message: "解散后群聊将被删除，所有成员将被移出，且无法恢复。",
+                    confirmText: "解散",
+                    danger: true,
+                    onConfirm: {
+                        showDisbandConfirm = false
+                        disbandGroup()
+                    },
+                    onDismiss: { showDisbandConfirm = false }
+                )
+            }
+            if showDeleteChatConfirm {
+                OCConfirmOverlay(
+                    title: "删除聊天记录",
+                    message: "删除后聊天记录将从本机移除，群聊仍保留。",
+                    confirmText: "删除",
+                    danger: true,
+                    onConfirm: {
+                        showDeleteChatConfirm = false
+                        deleteChat()
+                    },
+                    onDismiss: { showDeleteChatConfirm = false }
+                )
+            }
+        }
     }
 
     @ViewBuilder

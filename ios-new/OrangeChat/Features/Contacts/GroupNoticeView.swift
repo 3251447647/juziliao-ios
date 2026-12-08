@@ -6,6 +6,7 @@ import UIKit
 /// 版式对齐 `GroupNoticeScreen.kt`：卡片圆角 18、34 图标块、图片宫格间距 6。
 struct GroupNoticeView: View {
     @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
 
     let groupId: Int
 
@@ -33,30 +34,46 @@ struct GroupNoticeView: View {
     private var banned: Bool { group.isBanned }
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle(editing ? "编辑群公告" : "群公告")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if editing {
-                        Button(saving ? "保存中…" : "保存") {
-                            save()
-                        }
-                        .font(OCFont.regular(15))
-                        .foregroundColor(OCTheme.orange)
-                        .disabled(saving || uploading)
-                    } else if isManager && !banned && detail != nil {
-                        Button("编辑") {
-                            startEdit()
-                        }
-                        .font(OCFont.regular(15))
-                        .foregroundColor(OCTheme.orange)
+        VStack(spacing: 0) {
+            // Android `PageScaffold(actions = ...)`：编辑中右侧「保存」文字按钮；非编辑态为 24 铅笔图标。
+            OCAppTopBar(
+                title: editing ? "编辑群公告" : "群公告",
+                onBack: { if editing { editing = false } else { dismiss() } }
+            ) {
+                if editing {
+                    Button {
+                        save()
+                    } label: {
+                        Text(saving ? "保存中…" : "保存")
+                            .font(OCFont.regular(15))
+                            .foregroundColor(OCTheme.orange)
+                            .padding(.horizontal, 8)
+                            .frame(height: 44)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .disabled(saving || uploading)
+                } else if isManager && !banned && detail != nil {
+                    Button {
+                        startEdit()
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(OCFont.regular(20))
+                            .foregroundColor(OCTheme.text)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("编辑群公告")
                 }
             }
-            .task { await load() }
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
             .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
                 let changed = GroupEvents.groupId(from: note)
                 guard changed == 0 || changed == groupId else { return }

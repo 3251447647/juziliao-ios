@@ -97,13 +97,20 @@ enum CallService {
         let _: EmptyResponse = try await APIClient.shared.post("/calls/\(callId)/end")
     }
 
-    /// 发起群通话/群会议。kind = "call" / "meeting"。
-    static func startGroupSession(groupId: Int, kind: String, title: String) async throws -> MeetingPayload {
-        var body: [String: Any] = ["kind": kind]
+    /// 发起群通话。服务端要求 body.kind 只能是 voice / video。
+    static func startGroupCall(groupId: Int, video: Bool = false) async throws -> MeetingPayload {
+        try await APIClient.shared.post(
+            "/groups/\(groupId)/call",
+            body: ["kind": video ? "video" : "voice"]
+        )
+    }
+
+    /// 发起群会议。
+    static func startGroupMeeting(groupId: Int, title: String) async throws -> MeetingPayload {
+        var body: [String: Any] = [:]
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { body["title"] = trimmed }
-        let path = kind == "call" ? "/groups/\(groupId)/call" : "/groups/\(groupId)/meeting"
-        return try await APIClient.shared.post(path, body: body)
+        return try await APIClient.shared.post("/groups/\(groupId)/meeting", body: body)
     }
 
     /// 查询正在进行的群会议（服务端按本人签发 sfu token）。

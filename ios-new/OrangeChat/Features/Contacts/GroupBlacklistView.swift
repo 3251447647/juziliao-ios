@@ -4,6 +4,7 @@ import SwiftUI
 /// 版式对齐 `GroupBlacklistScreen.kt`：卡片圆角 16、46 圆形头像、列表内边距 14/12。
 struct GroupBlacklistView: View {
     @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
 
     let groupId: Int
 
@@ -15,12 +16,15 @@ struct GroupBlacklistView: View {
     @State private var target: GroupBlacklistEntry?
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("黑名单管理")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .task { await load() }
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "黑名单管理", onBack: { dismiss() })
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
             .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
                 let changed = GroupEvents.groupId(from: note)
                 guard changed == 0 || changed == groupId else { return }

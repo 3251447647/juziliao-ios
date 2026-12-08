@@ -318,11 +318,7 @@ struct ChatView: View {
         Task {
             defer { calling = false }
             do {
-                let payload = try await CallService.startGroupSession(
-                    groupId: groupId,
-                    kind: "call",
-                    title: conversation?.displayTitle ?? "群通话"
-                )
+                let payload = try await CallService.startGroupCall(groupId: groupId)
                 guard let sfu = payload.sfu, sfu.enabled else {
                     app.showToast("通话服务暂不可用")
                     try? await CallService.endGroupCall(groupId: groupId)

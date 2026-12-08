@@ -253,7 +253,12 @@ struct HomeView: View {
             }
         }
         .onChange(of: router.conversationId) { value in
-            if value != nil { plusOpen = false }
+            if value != nil {
+                plusOpen = false
+            } else {
+                // 从聊天页返回：草稿可能刚写入/清空，重算预览行。
+                reloadDrafts()
+            }
         }
     }
 
@@ -866,9 +871,7 @@ private struct HomeConversationRow: View {
                 size: 48,
                 corner: OCTheme.avatarRadius,
                 name: row.title,
-                isGroup: row.isGroup,
-                vipLevel: row.vipLevel,
-                pretty: row.pretty
+                isGroup: row.isGroup
             )
 
             VStack(alignment: .leading, spacing: 4) {
@@ -934,7 +937,7 @@ private struct HomeConversationRow: View {
     }
 
     private var previewLine: some View {
-        Group {
+        SwiftUI.Group {
             if let draft = row.draft {
                 Text("[草稿] " + draft)
                     .font(OCFont.bodyCompact)
@@ -1492,6 +1495,7 @@ enum HomeConversationActions {
             let _: EmptyResponse = try await APIClient.shared.delete(
                 Endpoints.Path.conversation(conversationId)
             )
+            ChatDraftStore.remove(conversationId: conversationId)
             AppState.shared.removeConversation(id: conversationId)
         } catch let error as APIClientError {
             AppState.shared.showToast(error.message)

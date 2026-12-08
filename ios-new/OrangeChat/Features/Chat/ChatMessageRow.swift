@@ -258,7 +258,7 @@ struct ChatMessageRow: View {
         } else if ChatCardPayload.isCardContent(message.content) {
             genericBubble(text: "[卡片消息]")
         } else if message.type == "image" {
-            imageBlock
+            if message.isVideo { videoBlock } else { imageBlock }
         } else if message.type == "voice" {
             voiceBubble
         } else if message.isVideo {

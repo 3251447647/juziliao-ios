@@ -71,8 +71,8 @@ struct GroupProfileView: View {
             MemberManageView(groupId: groupId)
         }
         .overlay {
-            if showShare, let detail {
-                ShareGroupSheet(groupId: groupId, detail: detail)
+            if showShare {
+                ShareGroupSheet(groupId: groupId)
             }
             if showReport {
                 ReportGroupSheet(groupId: groupId)

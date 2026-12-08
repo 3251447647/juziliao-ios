@@ -7,7 +7,6 @@ import SwiftUI
 struct ShareGroupSheet: View {
     @EnvironmentObject private var app: AppState
     let groupId: Int
-    let detail: GroupDetailResponse
 
     @Environment(\.dismiss) private var dismiss
     @State private var selected = Set<Int>()
@@ -19,10 +18,73 @@ struct ShareGroupSheet: View {
         app.friends
     }
 
-    private var shareText: String {
-        let group = detail.group
-        let number = (group.groupNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return "群聊「\(group.displayName)」\(number.isEmpty ? "" : "（群号 \(number)）")，来橘子聊一起聊吧"
+    /// Android `ShareGroupDialog`：置顶优先、按最近会话排序的前 6 位好友单独成区，其余在「全部好友」。
+    private var recentFriends: [Friend] {
+        let pairs = app.conversations
+            .filter { !$0.isGroup }
+            .sorted { lhs, rhs in
+                if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+                return (lhs.updatedAt ?? 0) > (rhs.updatedAt ?? 0)
+            }
+            .compactMap { conversation -> Friend? in
+                guard let peerId = conversation.peerId else { return nil }
+                return friends.first { $0.user.id == peerId }
+            }
+        var seen = Set<Int>()
+        var result: [Friend] = []
+        for friend in pairs where !seen.contains(friend.user.id) {
+            seen.insert(friend.user.id)
+            result.append(friend)
+            if result.count == 6 { break }
+        }
+        return result
+    }
+
+    private var otherFriends: [Friend] {
+        let recentIds = Set(recentFriends.map { $0.user.id })
+        return friends.filter { !recentIds.contains($0.user.id) }
+    }
+
+    private func shareSectionHeader(_ title: String, hint: String) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(OCFont.semibold(12))
+                .foregroundColor(OCTheme.text)
+            Text(hint)
+                .font(OCFont.regular(10))
+                .foregroundColor(OCTheme.secondaryText)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 2)
+        .padding(.trailing, 2)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+    }
+
+    private func shareFriendRow(_ friend: Friend) -> some View {
+        Button {
+            toggle(friend.user.id)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: selected.contains(friend.user.id) ? "checkmark.square.fill" : "square")
+                    .font(OCFont.regular(18))
+                    .foregroundColor(selected.contains(friend.user.id) ? OCTheme.orange : OCTheme.secondaryText)
+                OCAvatar(
+                    url: friend.user.avatar,
+                    size: 36,
+                    corner: 11,
+                    name: friend.displayName
+                )
+                Text(friend.displayName)
+                    .font(OCFont.regular(14))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     var body: some View {
@@ -40,84 +102,67 @@ struct ShareGroupSheet: View {
                     .padding(.top, 4)
 
                 if friends.isEmpty {
-                    Text("还没有可分享的好友")
-                        .font(OCFont.regular(12))
+                    Text("还没有好友，先添加好友再分享")
+                        .font(OCFont.regular(13))
                         .foregroundColor(OCTheme.secondaryText)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
+                        .frame(height: 180)
                 } else {
                     ScrollView {
                         LazyVStack(spacing: 0) {
-                            ForEach(friends) { friend in
-                                Button {
-                                    toggle(friend.user.id)
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        OCAvatar(
-                                            url: friend.user.avatar,
-                                            size: 36,
-                                            corner: 11,
-                                            name: friend.displayName
-                                        )
-                                        Text(friend.displayName)
-                                            .font(OCFont.regular(14))
-                                            .foregroundColor(OCTheme.text)
-                                            .lineLimit(1)
-                                        Spacer(minLength: 0)
-                                        Image(
-                                            systemName: selected.contains(friend.user.id)
-                                                ? "checkmark.circle.fill"
-                                                : "circle"
-                                        )
-                                        .font(OCFont.regular(20))
-                                        .foregroundColor(
-                                            selected.contains(friend.user.id)
-                                                ? OCTheme.orange
-                                                : OCTheme.secondaryText
-                                        )
-                                    }
-                                    .padding(.vertical, 8)
-                                    .contentShape(Rectangle())
+                            if !recentFriends.isEmpty {
+                                shareSectionHeader("最近聊天", hint: "置顶优先")
+                                ForEach(recentFriends) { friend in
+                                    shareFriendRow(friend)
                                 }
-                                .buttonStyle(.plain)
+                                shareSectionHeader("全部好友", hint: "\(friends.count) 位")
+                            }
+                            ForEach(otherFriends) { friend in
+                                shareFriendRow(friend)
                             }
                         }
                     }
-                    .frame(maxHeight: 280)
-                    .padding(.top, 8)
+                    .frame(maxHeight: 360)
                 }
 
-                HStack(spacing: 9) {
+                // Android 底部行：已选 X/max（达到上限变红）→ 取消 → 分享
+                HStack(spacing: 8) {
+                    Text("已选 \(selected.count)/\(maxCount)")
+                        .font(OCFont.regular(12))
+                        .foregroundColor(selected.count >= maxCount ? OCTheme.danger : OCTheme.secondaryText)
+                    Spacer(minLength: 0)
                     Button {
-                        UIPasteboard.general.string = shareText
-                        app.showToast("分享文案已复制")
+                        dismiss()
                     } label: {
-                        Text("复制文案")
-                            .font(OCFont.semibold(14))
-                            .foregroundColor(OCTheme.orangeDeep)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(OCTheme.orangeSoft)
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        Text("取消")
+                            .font(OCFont.regular(14))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(sending)
 
                     Button {
                         share()
                     } label: {
-                        Text(sending ? "分享中…" : "分享给 \(selected.count) 位好友")
+                        Text(sending ? "分享中…" : "分享")
                             .font(OCFont.semibold(14))
                             .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                            .background(OCTheme.gradient)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 9)
+                            .background(
+                                selected.isEmpty || sending
+                                    ? OCTheme.orange.opacity(0.45)
+                                    : OCTheme.orange
+                            )
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .disabled(selected.isEmpty || sending)
-                    .opacity(selected.isEmpty ? 0.5 : 1)
                 }
-                .padding(.top, 12)
+                .padding(.top, 14)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 18)

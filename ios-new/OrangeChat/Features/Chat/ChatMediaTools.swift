@@ -31,7 +31,6 @@ enum ChatVideoMeta {
         let duration: Int
         let width: Int
         let height: Int
-        let milliseconds: Int64
     }
 
     static func read(fileURL: URL) async -> VideoInfo? {
@@ -43,7 +42,7 @@ enum ChatVideoMeta {
         } catch {
             return nil
         }
-        // 时长向下取整后再保底 1 秒；毫秒值单独给消息体 duration 字段。
+        // 时长四舍五入到秒，并保底 1 秒（服务端 duration 单位是秒）。
         let seconds: Int = max(1, stored)
         var width = 0
         var height = 0
@@ -60,7 +59,7 @@ enum ChatVideoMeta {
                 }
             }
         }
-        return VideoInfo(duration: seconds, width: width, height: height, milliseconds: max(1, stored) * 1000)
+        return VideoInfo(duration: seconds, width: width, height: height)
     }
 }
 
