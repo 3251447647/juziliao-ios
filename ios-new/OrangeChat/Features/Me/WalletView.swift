@@ -71,6 +71,9 @@ struct WalletView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
+                // 余额卡始终渲染：充值/提现入口不能被 loading / error 分支吃掉。
+                balanceCard
+
                 if loading && transactions.isEmpty && errorText == nil {
                     OCLoadingView()
                         .padding(.top, 60)
@@ -80,8 +83,6 @@ struct WalletView: View {
                     }
                     .padding(.top, 40)
                 } else {
-                    balanceCard
-
                     if let stats = monthStats {
                         monthStatsCard(stats)
                     }
@@ -125,6 +126,12 @@ struct WalletView: View {
         .onChange(of: app.me?.coins) { value in
             if let value { coins = max(0, value) }
         }
+        .onChange(of: app.publicConfig?.walletWithdrawEnabled) { value in
+            // 配置晚到（进入页面后拉取成功）时补拉一次提现记录。
+            if value == true, withdrawals.isEmpty {
+                Task { await loadWithdrawals() }
+            }
+        }
         .onChange(of: billPage) { page in
             Task { await loadBill(page) }
         }
@@ -149,6 +156,12 @@ struct WalletView: View {
 
     // MARK: - wallet-balance
 
+    /// 首次加载未完成时余额显示占位，避免先闪一个 0。
+    private var balanceText: String {
+        if loading && transactions.isEmpty && errorText == nil { return "--" }
+        return Formatters.coins(coins)
+    }
+
     private var balanceCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
@@ -161,7 +174,7 @@ struct WalletView: View {
                 Spacer(minLength: 0)
             }
 
-            Text(Formatters.coins(coins))
+            Text(balanceText)
                 .font(OCFont.bold(38))
                 .foregroundColor(.white)
                 .lineLimit(1)
@@ -611,6 +624,9 @@ struct WalletView: View {
     // MARK: - 数据
 
     private func load() async {
+        // 与 Android `WalletScreen.load()` 一致：进入钱包先刷一次公开配置，
+        // 避免 publicConfig 为 nil（bootstrap 末尾才拉、且失败被吞）时充值/提现按钮被误隐藏。
+        await app.loadPublicConfig(force: true)
         if transactions.isEmpty { loading = true }
         do {
             let wallet: Wallet = try await APIClient.shared.get(Endpoints.Path.wallet)

@@ -858,11 +858,40 @@ struct LastMessage: Codable, Hashable {
             return "[视频]"
         case "voice":
             return "[语音]"
-        case "system", "group_notice":
-            return text.isEmpty ? "[系统消息]" : text
         default:
+            // 业务卡片（红包/转账/礼物/名片等）一律映射成中文摘要，不回显 `__juzi_card__:{...}`。
+            if text.hasPrefix(Self.cardPrefix) {
+                return Self.cardPreview(text)
+            }
+            if type == "system" || type == "group_notice" {
+                return text.isEmpty ? "[系统消息]" : text
+            }
+            // 其它 JSON 原文不回显，避免首页出现裸 JSON。
+            if text.hasPrefix("{") { return "[消息]" }
             return text
         }
+    }
+
+    /// 业务卡片消息前缀：卡片沿用 text 类型，用前缀区分（与 Android `CardMessage.PREFIX` 一致）。
+    static let cardPrefix = "__juzi_card__:"
+
+    /// 卡片摘要：与 Android `CardPreview.of(content)` 逐条对齐，默认不暴露金额/礼物名。
+    static func cardPreview(_ content: String) -> String {
+        let body = content.hasPrefix(cardPrefix) ? String(content.dropFirst(cardPrefix.count)) : content
+        if body.contains("\"red_packet\"") {
+            if body.contains("\"scope\":\"direct\"") { return "[红包]" }
+            if body.contains("\"exclusive\"") { return "专属红包" }
+            if body.contains("\"average\"") { return "平均红包" }
+            return "拼手气红包"
+        }
+        if body.contains("\"transfer\"") { return "[转账]" }
+        if body.contains("\"gift\"") { return "送你一份小小的礼物" }
+        if body.contains("\"call\"") { return "[通话]" }
+        if body.contains("\"meeting\"") { return "[群会议]" }
+        if body.contains("\"group_notice\"") { return "[群公告]" }
+        if body.contains("\"group_card\"") { return "[群名片]" }
+        if body.contains("\"user_card\"") { return "[个人名片]" }
+        return "[卡片消息]"
     }
 
     private enum CodingKeys: String, CodingKey {

@@ -8,6 +8,8 @@ struct GroupNoticesView: View {
 
     @State private var notices: [Notice] = []
     @State private var managedRequests: [ManagedGroupRequests] = []
+    @State private var invitations: [GroupInvitation] = []
+    @State private var busyInvitationId: Int?
     @State private var loading = true
     @State private var errorText: String?
     @State private var busyRequestId: Int?
@@ -47,8 +49,12 @@ struct GroupNoticesView: View {
         }
     }
 
+    private var visibleInvitations: [GroupInvitation] {
+        filter == .handled ? [] : invitations
+    }
+
     private var isEmpty: Bool {
-        visibleRequests.isEmpty && visibleNotices.isEmpty
+        visibleRequests.isEmpty && visibleNotices.isEmpty && visibleInvitations.isEmpty
     }
 
     var body: some View {
@@ -106,6 +112,17 @@ struct GroupNoticesView: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    if !visibleInvitations.isEmpty {
+                        OCSectionLabel(title: "群邀请", leading: 6)
+                        ForEach(visibleInvitations) { invitation in
+                            OCGroupInvitationCard(
+                                invitation: invitation,
+                                busy: busyInvitationId != nil,
+                                onAccept: { handleInvitation(invitation, accept: true) },
+                                onReject: { handleInvitation(invitation, accept: false) }
+                            )
+                        }
+                    }
                     if !visibleRequests.isEmpty {
                         OCSectionLabel(title: "进群申请", leading: 6)
                         ForEach(visibleRequests) { item in
@@ -207,11 +224,33 @@ struct GroupNoticesView: View {
         }
     }
 
+    private func handleInvitation(_ invitation: GroupInvitation, accept: Bool) {
+        guard busyInvitationId == nil else { return }
+        busyInvitationId = invitation.id
+        Task {
+            do {
+                if accept {
+                    try await GroupService.acceptGroupInvitation(invitation.id)
+                    await app.refreshConversations()
+                } else {
+                    try await GroupService.rejectGroupInvitation(invitation.id)
+                }
+                invitations.removeAll { $0.id == invitation.id }
+                app.showToast(accept ? "已加入群聊" : "已拒绝邀请")
+                GroupEvents.changed(invitation.group.id)
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
+            busyInvitationId = nil
+        }
+    }
+
     private func load(showError: Bool) async {
         if notices.isEmpty && managedRequests.isEmpty { loading = true }
         await app.refreshNotices(scope: .group)
         notices = NoticeRouting.notices(app.notices, in: .group)
         managedRequests = await loadManagedRequests()
+        invitations = (try? await GroupService.groupInvitations()) ?? []
         if let message = app.noticesError, notices.isEmpty, managedRequests.isEmpty, showError {
             errorText = message
         } else {

@@ -169,19 +169,20 @@ struct InviteMembersView: View {
         let ids = selected.sorted()
         Task {
             do {
-                let updated = try await GroupService.addMembers(groupId, userIds: ids)
-                detail = updated
+                let result = try await GroupService.addMembers(groupId, userIds: ids)
                 GroupEvents.changed(groupId)
                 await app.refreshConversations()
-                let added = membersHidden ? 0 : updated.memberList.filter { ids.contains($0.user.id) }.count
-                if membersHidden {
-                    app.showToast("邀请已提交，已在群内的好友会自动跳过")
-                } else if added >= ids.count {
-                    app.showToast("已邀请 \(ids.count) 位好友")
-                } else if added > 0 {
-                    app.showToast("已邀请 \(added) 人，其余 \(ids.count - added) 人已在群内")
-                } else {
+                // 服务端改为「发出邀请」，被邀请人同意后才入群。
+                let sent = result.invited.count
+                let alreadyMember = result.skipped.filter { $0.reason == "already_member" }.count
+                if sent > 0 && alreadyMember > 0 {
+                    app.showToast("已向 \(sent) 人发送入群邀请，\(alreadyMember) 人已在群内")
+                } else if sent > 0 {
+                    app.showToast("已向 \(sent) 人发送入群邀请")
+                } else if alreadyMember >= ids.count {
                     app.showToast("所选好友都已在群内，无需重复邀请")
+                } else {
+                    app.showToast("邀请已发送，等待对方同意")
                 }
                 dismiss()
             } catch {

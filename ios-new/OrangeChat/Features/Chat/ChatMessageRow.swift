@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import SwiftUI
 
 struct ChatImageTarget: Identifiable {
@@ -57,7 +58,19 @@ enum ChatMedia {
     }
 
     static func imageURL(for message: Message) -> URL? {
-        Endpoints.mediaURL(message.mediaUrl ?? MediaContent.mediaURL(from: message.content))
+        // mediaUrl 可能为空串（如本地乐观消息/部分回退路径），此时不能直接 ?? 交给 content，
+        // 否则 mediaUrl=="" 会被当成有效值而不回退到 content.url，最终解析成 nil → 灰底占位。
+        let trimmed = message.mediaUrl?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let raw = trimmed.isEmpty ? MediaContent.mediaURL(from: message.content) : trimmed
+        return Endpoints.mediaURL(raw)
+    }
+
+    /// 与主地址相对的那个来源（mediaUrl ⇄ content.url），供加载失败时重试。
+    static func altImageURL(for message: Message) -> URL? {
+        let trimmed = message.mediaUrl?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fromContent = MediaContent.mediaURL(from: message.content)
+        let raw = trimmed.isEmpty ? trimmed : fromContent
+        return Endpoints.mediaURL(raw)
     }
 
     static func isSticker(_ message: Message) -> Bool {
@@ -230,6 +243,8 @@ struct ChatMessageRow: View {
     }
 
     /// 群聊对方昵称：11sp，会员/靓号配色优先、否则 TextSecondary；后接角色角标与徽章。
+    /// 昵称 + 群主 + VIP + 靓号 必须从左依次紧贴，不能因为父级拉伸而散到右边：
+    /// nameLine 整体 fixedSize 不参与外部拉伸，Text 自身也不再限宽拉满。
     private var nameLine: some View {
         HStack(spacing: 4) {
             Text(senderName)
@@ -242,7 +257,7 @@ struct ChatMessageRow: View {
                     )
                 )
                 .lineLimit(1)
-                .frame(maxWidth: 150, alignment: .leading)
+                .fixedSize()
             if !roleLabel.isEmpty {
                 OCGroupRoleBadge(label: roleLabel)
             }
@@ -253,6 +268,7 @@ struct ChatMessageRow: View {
                 OCCompactPrettyBadge(number: senderOrangeId, showNumber: false)
             }
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(.leading, 4)
     }
 
@@ -285,7 +301,9 @@ struct ChatMessageRow: View {
     private var textBubble: some View {
         let raw = (message.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let decoded = MediaContent.text(from: message.content) ?? raw
-        let shown = decoded.isEmpty ? "[空消息]" : decoded
+        // 非卡片消息却携带 JSON 原文（历史/异常数据）时不在气泡里裸显，避免看到 {…}。
+        let looksLikeJSON = decoded.hasPrefix("{") || decoded.hasPrefix("[")
+        let shown = decoded.isEmpty ? "[空消息]" : (looksLikeJSON ? "[消息]" : decoded)
         let reply = message.replyTo
         return ChatBubble(isMine: isMine, mentionHighlight: mentionsMe, content: {
             VStack(alignment: .leading, spacing: 6) {
@@ -324,7 +342,8 @@ struct ChatMessageRow: View {
             stickerSize: ChatMedia.stickerSize(for: message),
             isMine: isMine,
             onImageTap: { handleImageTap($0) },
-            onReplyTap: { jumpToReply($0) }
+            onReplyTap: { jumpToReply($0) },
+            altURL: ChatMedia.altImageURL(for: message)
         )
     }
 
@@ -464,6 +483,14 @@ private struct ChatMediaBlock: View {
     let isMine: Bool
     let onImageTap: (URL) -> Void
     let onReplyTap: (ReplyTo) -> Void
+    /// 备用地址（content.url 与 mediaUrl 取另一个），主地址加载失败时自动重试，
+    /// 覆盖「mediaUrl 与 content.url 其一异常」的服务端历史数据。
+    var altURL: URL? = nil
+
+    @State private var image: UIImage? = nil
+    @State private var failed = false
+
+    private var targetSize: CGSize { sticker ? stickerSize : imageSize }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -474,7 +501,7 @@ private struct ChatMediaBlock: View {
                 Button {
                     onImageTap(url)
                 } label: {
-                    media(url: url)
+                    mediaBody
                 }
                 .buttonStyle(.plain)
             } else {
@@ -482,41 +509,61 @@ private struct ChatMediaBlock: View {
                     .frame(width: 96, height: 96)
             }
         }
+        .task(id: taskKey) { await load() }
     }
 
     @ViewBuilder
-    private func media(url: URL) -> some View {
-        if sticker {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    image
-                        .resizable()
-                        .scaledToFit()
-                } else {
-                    fallback
-                }
+    private var mediaBody: some View {
+        let size = targetSize
+        let radius = sticker ? OCTheme.avatarCommentRadius : OCTheme.cardRadius
+        ZStack {
+            if let image = image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+            } else if failed {
+                fallback
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(OCTheme.fieldBackground)
             }
-            .frame(width: stickerSize.width, height: stickerSize.height)
-            .clipShape(RoundedRectangle(cornerRadius: OCTheme.avatarCommentRadius, style: .continuous))
-        } else {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image
-                        .resizable()
-                        .scaledToFit()
-                case .failure:
-                    fallback
-                default:
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(OCTheme.fieldBackground)
-                }
-            }
-            .frame(width: imageSize.width, height: imageSize.height)
-            .background(OCTheme.separator)
-            .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
         }
+        .frame(width: size.width, height: size.height)
+        .background(sticker ? Color.clear : OCTheme.separator)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+
+    private var taskKey: String {
+        "\(url?.absoluteString ?? "")|\(altURL?.absoluteString ?? "")"
+    }
+
+    private func load() async {
+        guard let primary = url else { return }
+        // 先读缓存（含头像/气泡同一 ImagePipeline 缓存）。按 @3x 取像素下采样尺寸。
+        let requested = max(targetSize.width, targetSize.height)
+        let pixel = max(requested * 3, 480)
+        if let cached = ImagePipeline.shared.cached(for: primary, maxPixelSize: pixel) {
+            image = cached
+            failed = false
+            return
+        }
+        if let hit = await ImagePipeline.shared.image(for: primary, maxPixelSize: pixel) {
+            if Task.isCancelled { return }
+            image = hit
+            failed = false
+            return
+        }
+        // 主地址失败：尝试备用地址（content.url / mediaUrl 的另一个）。
+        if let alt = altURL, alt.absoluteString != primary.absoluteString,
+           let hit = await ImagePipeline.shared.image(for: alt, maxPixelSize: pixel) {
+            if Task.isCancelled { return }
+            image = hit
+            failed = false
+            return
+        }
+        if Task.isCancelled { return }
+        failed = true
     }
 
     private var fallback: some View {

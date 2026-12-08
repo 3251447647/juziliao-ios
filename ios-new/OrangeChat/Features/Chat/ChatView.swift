@@ -82,6 +82,9 @@ struct ChatView: View {
     @State private var pickedStickerItem: PhotosPickerItem?
     @State private var groupMembers: [MoneyReceiver] = []
     @State private var isAtBottom = true
+    // 顶部预加载哨兵只在「用户真的向上拖动过列表」后才允许触发，
+    // 否则新进入会话时哨兵首帧即 appear 会触发 loadMore 并滚到顶部。
+    @State private var userScrolled = false
 
     // 顶部横幅：群详情（封禁 / 群主会员到期 / 人数超限）+ 系统通知授权
     @State private var bannerGroup: Group?
@@ -633,6 +636,31 @@ struct ChatView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// 回到底部悬浮按钮：不在底部时右下角显示，对齐 Android「回到底部」。
+    /// 直接调 proxy.scrollTo，不依赖 scrollTarget 是否发生变化（避免目标 id 已等于末尾时
+    /// onChange 不触发导致按钮无响应）。
+    private func scrollToBottomButton(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            guard let last = rows.last?.id else { return }
+            isAtBottom = true
+            withAnimation(.easeOut(duration: 0.22)) {
+                proxy.scrollTo(last, anchor: .bottom)
+            }
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(OCTheme.orange)
+                Image(systemName: "arrow.down")
+                    .font(OCFont.semibold(18))
+                    .foregroundColor(.white)
+            }
+            .frame(width: 40, height: 40)
+            .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("回到底部")
+    }
+
     private func messagePlaceholder() -> some View {
         VStack(spacing: 12) {
             if let loadError {
@@ -661,7 +689,9 @@ struct ChatView: View {
                             .foregroundColor(OCTheme.secondaryText.opacity(0.8))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                    } else if hasMore {
+                    } else if hasMore && userScrolled {
+                        // 只在「用户确实向上拖动过列表」后才允许预加载历史，
+                        // 彻底避免新进入会话时首帧哨兵 appear 就 loadMore→scrollTo(firstRow)→跳到顶部。
                         Color.clear
                             .frame(height: 1)
                             .onAppear { Task { await loadMore() } }
@@ -682,6 +712,15 @@ struct ChatView: View {
                 .padding(.vertical, 8)
             }
             .modifier(ChatBottomDetector(isAtBottom: $isAtBottom))
+            .simultaneousGesture(
+                // 确定性的“用户向上拖动”信号：只认真正的手势，
+                // 不依赖 iOS18 onScrollGeometryChange 可能出现的首帧误报。
+                DragGesture(minimumDistance: 12).onChanged { value in
+                    if value.translation.height > 0 {
+                        userScrolled = true
+                    }
+                }
+            )
             .onChange(of: scrollTarget) { target in
                 guard let target else { return }
                 scrollTo(target, proxy: proxy)
@@ -689,6 +728,14 @@ struct ChatView: View {
             .onAppear {
                 guard let last = rows.last?.id else { return }
                 proxy.scrollTo(last, anchor: .bottom)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !isAtBottom && !selecting {
+                    scrollToBottomButton(proxy)
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 12)
+                        .transition(.opacity)
+                }
             }
         }
     }

@@ -27,6 +27,11 @@ enum GroupAPI {
     }
     static func join(_ id: Int) -> String { "/groups/\(id)/join" }
     static func joinRequests(_ id: Int) -> String { "/groups/\(id)/join-requests" }
+    /// 入群邀请（被邀请人处理）：服务端 groups.js 的 /group-invitations 系列。
+    static let groupInvitations = "/group-invitations"
+    static func groupInvitation(_ id: Int, _ action: String) -> String {
+        "/group-invitations/\(id)/\(action)"
+    }
     static func joinRequest(_ groupId: Int, _ requestId: Int, _ action: String) -> String {
         "/groups/\(groupId)/join-requests/\(requestId)/\(action)"
     }
@@ -160,6 +165,109 @@ struct GroupJoinRequest: Decodable, Identifiable {
 
     var displayName: String {
         user?.displayName ?? "群成员"
+    }
+}
+
+// MARK: - 群邀请（被邀请人处理）
+
+/// GET /group-invitations 的单项：{id, group:{id,name,avatar}, inviter:{id,nickname,avatar}, message, createdAt, status}。
+struct GroupInvitation: Decodable, Identifiable {
+    var id: Int = 0
+    var group: GroupInvitationGroup = GroupInvitationGroup()
+    var inviter: GroupInvitationUser = GroupInvitationUser()
+    var message: String = ""
+    var createdAt: Int64 = 0
+    var status: String = "pending"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
+        id = GroupJSON.int(c, "id") ?? 0
+        group = GroupJSON.object(c, "group", GroupInvitationGroup.self) ?? GroupInvitationGroup()
+        inviter = GroupJSON.object(c, "inviter", GroupInvitationUser.self) ?? GroupInvitationUser()
+        message = GroupJSON.string(c, "message") ?? ""
+        createdAt = GroupJSON.int64(c, "createdAt") ?? 0
+        status = GroupJSON.string(c, "status") ?? "pending"
+    }
+}
+
+struct GroupInvitationGroup: Decodable {
+    var id: Int = 0
+    var name: String = ""
+    var avatar: String?
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
+        id = GroupJSON.int(c, "id") ?? 0
+        name = GroupJSON.string(c, "name") ?? ""
+        avatar = GroupJSON.string(c, "avatar")
+    }
+}
+
+struct GroupInvitationUser: Decodable {
+    var id: Int = 0
+    var nickname: String = ""
+    var avatar: String?
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
+        id = GroupJSON.int(c, "id") ?? 0
+        nickname = GroupJSON.string(c, "nickname") ?? ""
+        avatar = GroupJSON.string(c, "avatar")
+    }
+}
+
+struct GroupInvitationListResponse: Decodable {
+    var invitations: [GroupInvitation] = []
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
+        invitations = GroupJSON.list(c, "invitations", GroupInvitation.self)
+    }
+}
+
+/// POST /groups/:id/members 的返回：只发出邀请，被邀请人同意后才入群。
+struct AddMembersResult: Decodable {
+    struct Invited: Decodable {
+        var userId: Int = 0
+        var nickname: String = ""
+        init() {}
+        init(from decoder: Decoder) throws {
+            guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
+            userId = GroupJSON.int(c, "userId") ?? 0
+            nickname = GroupJSON.string(c, "nickname") ?? ""
+        }
+    }
+
+    struct Skipped: Decodable {
+        var userId: Int = 0
+        var nickname: String = ""
+        var reason: String = ""
+        init() {}
+        init(from decoder: Decoder) throws {
+            guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
+            userId = GroupJSON.int(c, "userId") ?? 0
+            nickname = GroupJSON.string(c, "nickname") ?? ""
+            reason = GroupJSON.string(c, "reason") ?? ""
+        }
+    }
+
+    var invited: [Invited] = []
+    var skipped: [Skipped] = []
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
+        invited = GroupJSON.list(c, "invited", Invited.self)
+        skipped = GroupJSON.list(c, "skipped", Skipped.self)
     }
 }
 
@@ -469,10 +577,29 @@ enum GroupService {
         return group
     }
 
-    static func addMembers(_ groupId: Int, userIds: [Int]) async throws -> GroupDetailResponse {
+    static func addMembers(_ groupId: Int, userIds: [Int]) async throws -> AddMembersResult {
         try await APIClient.shared.post(
             GroupAPI.members(groupId),
             body: ["userIds": userIds]
+        )
+    }
+
+    static func groupInvitations() async throws -> [GroupInvitation] {
+        let response: GroupInvitationListResponse = try await APIClient.shared.get(
+            GroupAPI.groupInvitations
+        )
+        return response.invitations
+    }
+
+    static func acceptGroupInvitation(_ invitationId: Int) async throws {
+        let _: EmptyResponse = try await APIClient.shared.post(
+            GroupAPI.groupInvitation(invitationId, "accept")
+        )
+    }
+
+    static func rejectGroupInvitation(_ invitationId: Int) async throws {
+        let _: EmptyResponse = try await APIClient.shared.post(
+            GroupAPI.groupInvitation(invitationId, "reject")
         )
     }
 

@@ -1299,6 +1299,48 @@ struct OCGroupJoinRequestCard: View {
     }
 }
 
+/// 群邀请卡片：被邀请人同意 / 拒绝后才入群（服务端 /group-invitations）。
+struct OCGroupInvitationCard: View {
+    let invitation: GroupInvitation
+    var busy: Bool = false
+    let onAccept: () -> Void
+    let onReject: () -> Void
+
+    var body: some View {
+        HStack(spacing: 9) {
+            OCAvatar(
+                url: invitation.group.avatar,
+                size: 40,
+                corner: 12,
+                name: invitation.group.name,
+                isGroup: true
+            )
+            VStack(alignment: .leading, spacing: 1) {
+                Text(invitation.group.name.isEmpty ? "群聊" : invitation.group.name)
+                    .font(OCFont.semibold(14))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+                Text("\(invitation.inviter.nickname.isEmpty ? "对方" : invitation.inviter.nickname) 邀请你加入群聊")
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            OCSmallActionButton(title: "拒绝", filled: false, enabled: !busy) {
+                onReject()
+            }
+            OCSmallActionButton(title: "同意", enabled: !busy) {
+                onAccept()
+            }
+        }
+        .padding(14)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+    }
+}
+
 /// 通知页顶部分类筛选胶囊：Android `FilterChip`（选中橙底白字，未选中白底）。
 struct OCNoticeFilterChip: View {
     let title: String

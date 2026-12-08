@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 聊天信息：单聊按 `DirectInfoScreen.kt` 的模块顺序（资料头 → 设置卡 → 底部说明），
 /// 群聊沿用公告、成员与群管理入口。
@@ -33,6 +34,14 @@ struct ChatInfoView: View {
     @State private var showDeleteFriendConfirm = false
     @State private var showBlockConfirm = false
     @State private var showUnblockConfirm = false
+
+    // 群聊专用：成员搜索、入群申请数、卡片内开关忙碌态、分享群名片、退出/解散确认。
+    @State private var memberQuery = ""
+    @State private var pendingJoinCount = 0
+    @State private var settingsBusy = false
+    @State private var showShareGroupCard = false
+    @State private var showLeaveConfirm = false
+    @State private var showDisbandConfirm = false
 
     private var meId: Int { app.me?.id ?? 0 }
     private var conversation: Conversation {
@@ -110,6 +119,20 @@ struct ChatInfoView: View {
         .background(OCTheme.background.ignoresSafeArea())
         .navigationTitle("聊天信息")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if isGroup && groupDetail != nil && !isGroupBanned {
+                    Button {
+                        showShareGroupCard = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(OCFont.regular(16))
+                            .foregroundColor(OCTheme.text)
+                    }
+                    .accessibilityLabel("分享群名片")
+                }
+            }
+        }
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
         .alert("清空聊天记录", isPresented: $showClearConfirm) {
@@ -140,6 +163,9 @@ struct ChatInfoView: View {
             if let peer {
                 ShareFriendCardSheet(userId: peer.id, name: peer.displayName)
             }
+        }
+        .sheet(isPresented: $showShareGroupCard) {
+            ShareGroupSheet(groupId: groupIdValue)
         }
         .overlay {
             dialogs
@@ -476,7 +502,7 @@ struct ChatInfoView: View {
             if showDeleteChatConfirm {
                 OCConfirmOverlay(
                     title: "删除聊天记录",
-                    message: "删除后将清空本机与该好友的聊天记录，服务端会话也会一并删除，无法恢复。",
+                    message: "删除后将清空本机聊天记录，服务端会话也会一并删除，无法恢复。",
                     confirmText: "删除",
                     danger: true,
                     onConfirm: {
@@ -524,236 +550,91 @@ struct ChatInfoView: View {
                     onDismiss: { showUnblockConfirm = false }
                 )
             }
+            if showLeaveConfirm {
+                OCConfirmOverlay(
+                    title: "退出群聊",
+                    message: "退出后将不再接收该群消息，聊天记录仍保留在本机。",
+                    confirmText: "退出",
+                    danger: true,
+                    onConfirm: {
+                        showLeaveConfirm = false
+                        leaveGroup()
+                    },
+                    onDismiss: { showLeaveConfirm = false }
+                )
+            }
+            if showDisbandConfirm {
+                OCConfirmOverlay(
+                    title: "解散群聊",
+                    message: "解散后群聊将被删除，所有成员将被移出，且无法恢复。",
+                    confirmText: "解散",
+                    danger: true,
+                    onConfirm: {
+                        showDisbandConfirm = false
+                        disbandGroup()
+                    },
+                    onDismiss: { showDisbandConfirm = false }
+                )
+            }
         }
     }
 
     // MARK: - 群聊
 
-    private var listContent: some View {
-        List {
-            headerSection
-            noticeSection
-            searchSection
-            settingsSection
-            membersSection
-            manageSection
-            clearSection
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
+    /// 当前用户是否为群主。
+    private var isGroupOwner: Bool {
+        GroupAccess.isOwner(groupDetail, meId: meId)
     }
 
-    private var searchSection: some View {
-        Section {
-            Button {
-                showSearch = true
-            } label: {
-                settingLabel(icon: "magnifyingglass", title: "查找聊天记录")
-            }
-            .buttonStyle(.plain)
-        }
-        .listRowBackground(OCTheme.card)
+    /// 当前用户是否为群主 / 管理员（仅此二者可见「群管理」入口）。
+    private var isGroupManager: Bool {
+        GroupAccess.isManager(groupDetail, meId: meId)
     }
 
-    private var headerSection: some View {
-        Section {
-            headerRow(peer: nil)
-        }
-        .listRowBackground(OCTheme.card)
+    private var isGroupBanned: Bool {
+        (groupDetail?.group.isBanned ?? false) || conversation.isBanned
     }
 
-    private func headerRow(peer: User?) -> some View {
-        HStack(spacing: 12) {
-            OCAvatar(
-                url: isGroup ? conversation.avatar : peer?.avatar,
-                size: 58,
-                corner: 16,
-                name: headerTitle,
-                isGroup: isGroup
-            )
-            VStack(alignment: .leading, spacing: 4) {
-                Text(headerTitle)
-                    .font(OCFont.semibold(17))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                Text(headerSubtitle)
-                    .font(OCFont.regular(12))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .lineLimit(1)
-                if !signatureText.isEmpty {
-                    Text(signatureText)
-                        .font(OCFont.regular(11))
-                        .foregroundColor(OCTheme.tertiaryText)
-                        .lineLimit(1)
-                }
-                if isGroup && conversation.isBanned {
-                    Text("该群已被封禁")
-                        .font(OCFont.medium(11))
-                        .foregroundColor(OCTheme.danger)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
+    private var groupIdValue: Int { groupId ?? 0 }
+
+    /// 群号：优先群号，旧数据回退群 ID（对齐 Android displayGroupNo）。
+    private var displayGroupNo: String {
+        let no = (groupDetail?.group.groupNo ?? conversation.groupNo ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !no.isEmpty { return no }
+        return groupIdValue > 0 ? "\(groupIdValue)" : ""
     }
 
-    private var headerTitle: String {
-        if isGroup {
-            let name = groupDetail?.group.displayName ?? ""
-            return name.isEmpty ? conversation.displayTitle : name
-        }
-        return peer?.displayName ?? conversation.displayTitle
+    private var groupSearchable: Bool { groupDetail?.group.isSearchable ?? true }
+
+    private var groupHeaderName: String {
+        let name = (groupDetail?.group.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? conversation.displayTitle : name
     }
 
-    private var headerSubtitle: String {
-        if isGroup {
-            let base = "\(groupMemberCount) 位成员"
-            let no = groupDetail?.group.groupNo ?? conversation.groupNo ?? ""
-            return no.isEmpty ? base : "\(base) · 群号 \(no)"
-        }
-        if let peer {
-            let orange = peer.orangeNumber
-            return orange.isEmpty ? "橘子聊用户" : "橘子号 \(orange)"
-        }
-        return "橘子聊用户"
+    /// 成员信息对当前用户是否锁定（非管理员且群隐藏了成员）。
+    private var membersLocked: Bool { membersHidden && !isGroupManager }
+
+    private var noticeSummaryText: String {
+        noticeText.isEmpty ? "未设置" : noticeText
     }
 
-    private var signatureText: String {
-        if isGroup {
-            let description = groupDetail?.group.description ?? ""
-            return description.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return (peer?.signature ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var noticeSection: some View {
-        Section {
-            Button {
-                if noticeText.isEmpty && noticeImages.isEmpty { return }
-                showNotice = true
-            } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(noticeText.isEmpty ? "暂无群公告" : noticeText)
-                        .font(OCFont.regular(14))
-                        .foregroundColor(noticeText.isEmpty ? OCTheme.tertiaryText : OCTheme.text)
-                        .lineLimit(4)
-                        .multilineTextAlignment(.leading)
-                    if let updated = noticeUpdatedAt, updated > 0 {
-                        Text("更新于 \(TimeText.messageSeparator(updated))")
-                            .font(OCFont.regular(11))
-                            .foregroundColor(OCTheme.tertiaryText)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(noticeText.isEmpty && noticeImages.isEmpty)
-        } header: {
-            Text("群公告")
-        }
-        .listRowBackground(OCTheme.card)
-    }
-
-    private var settingsSection: some View {
-        Section("会话设置") {
-            Toggle(isOn: pinnedBinding) {
-                settingLabel(icon: "pin.fill", title: "置顶聊天")
-            }
-            .tint(OCTheme.primary)
-            .disabled(updating)
-
-            Toggle(isOn: mutedBinding) {
-                settingLabel(icon: "bell.slash.fill", title: "消息免打扰")
-            }
-            .tint(OCTheme.primary)
-            .disabled(updating)
-        }
-        .listRowBackground(OCTheme.card)
-    }
-
-    private func settingLabel(icon: String, title: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(OCFont.semibold(14))
-                .foregroundColor(OCTheme.primary)
-                .frame(width: 24)
-            Text(title)
-                .font(OCFont.regular(15))
-                .foregroundColor(OCTheme.text)
+    private var sortedGroupMembers: [GroupMember] {
+        groupMembers.sorted { lhs, rhs in
+            if lhs.isOwnerMember != rhs.isOwnerMember { return lhs.isOwnerMember }
+            if lhs.isAdminMember != rhs.isAdminMember { return lhs.isAdminMember }
+            return false
         }
     }
 
-    private var membersSection: some View {
-        Section {
-            if membersHidden {
-                Text("群成员已隐藏")
-                    .font(OCFont.regular(13))
-                    .foregroundColor(OCTheme.secondaryText)
-            } else if groupMembers.isEmpty {
-                Text("暂无成员信息")
-                    .font(OCFont.regular(13))
-                    .foregroundColor(OCTheme.secondaryText)
-            } else {
-                ForEach(Array(groupMembers.prefix(50))) { member in
-                    memberRow(member)
-                }
-                if groupMembers.count > 50 {
-                    Text("仅展示前 50 位成员")
-                        .font(OCFont.regular(12))
-                        .foregroundColor(OCTheme.tertiaryText)
-                }
-            }
-        } header: {
-            HStack {
-                Text("群成员")
-                Spacer(minLength: 0)
-                Text("\(groupMemberCount) 人")
-            }
+    private var filteredGroupMembers: [GroupMember] {
+        let key = memberQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return sortedGroupMembers }
+        return sortedGroupMembers.filter { member in
+            member.displayName.localizedCaseInsensitiveContains(key)
+                || member.user.nickname.localizedCaseInsensitiveContains(key)
+                || member.user.orangeNumber.localizedCaseInsensitiveContains(key)
         }
-        .listRowBackground(OCTheme.card)
-    }
-
-    private func memberRow(_ member: GroupMember) -> some View {
-        // Android `GroupInfoScreen.MembersCard.onMemberClick`：push UserProfile(userId, groupId)。
-        NavigationLink {
-            UserProfileView(userId: member.user.id, groupId: groupId)
-        } label: {
-            HStack(spacing: 10) {
-                OCAvatar(
-                    url: member.user.avatar,
-                    size: 36,
-                    corner: 10,
-                    name: member.displayName
-                )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(member.displayName)
-                        .font(OCFont.regular(14))
-                        .foregroundColor(OCTheme.text)
-                        .lineLimit(1)
-                    if !memberRole(member).isEmpty {
-                        Text(memberRole(member))
-                            .font(OCFont.medium(10))
-                            .foregroundColor(memberRole(member) == "群主" ? OCTheme.goldText : OCTheme.primary)
-                    }
-                }
-                Spacer(minLength: 0)
-                if member.isMuted {
-                    Image(systemName: "bell.slash.fill")
-                        .font(OCFont.regular(11))
-                        .foregroundColor(OCTheme.tertiaryText)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func memberRole(_ member: GroupMember) -> String {
-        if member.isOwnerMember { return "群主" }
-        if member.isAdminMember { return "管理员" }
-        return ""
     }
 
     private var groupId: Int? {
@@ -762,47 +643,766 @@ struct ChatInfoView: View {
         return nil
     }
 
-    private var manageSection: some View {
-        Section("群设置") {
-            if let groupId {
-                NavigationLink {
-                    GroupManageView(groupId: groupId)
-                } label: {
-                    OCSettingRow(
-                        icon: "gearshape.fill",
-                        title: "群管理",
-                        subtitle: "成员、公告与权限设置"
+    /// 群聊主体：Android `GroupInfoScreen` 同款卡片滚动布局；封禁态只显示封禁提示。
+    @ViewBuilder
+    private var listContent: some View {
+        if isGroupBanned {
+            bannedContent
+        } else {
+            groupScroll
+        }
+    }
+
+    private var groupScroll: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 14)
+                groupHeaderCard
+                Color.clear.frame(height: 5)
+                groupMembersCard
+                Color.clear.frame(height: 5)
+                groupSettingsCard
+                groupBottomButton
+                Color.clear.frame(height: 24)
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+
+    // MARK: 群资料头卡片
+
+    /// Android `GroupHeader`：整行点击进群资料，64 圆形头像，群名 19 粗体 + 角色徽章，群号可复制 + 群二维码。
+    private var groupHeaderCard: some View {
+        HStack(spacing: 12) {
+            NavigationLink {
+                GroupProfileView(groupId: groupIdValue)
+            } label: {
+                HStack(spacing: 14) {
+                    OCAvatar(
+                        url: groupDetail?.group.avatar ?? conversation.avatar,
+                        size: 64,
+                        name: groupHeaderName,
+                        isGroup: true,
+                        pretty: groupDetail?.group.hasPretty ?? false
                     )
-                    .contentShape(Rectangle())
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Text(groupHeaderName)
+                                .font(OCFont.bold(19))
+                                .foregroundColor(
+                                    (groupDetail?.group.hasPretty ?? false)
+                                        ? OCTheme.groupPretty : OCTheme.text
+                                )
+                                .lineLimit(1)
+                            if groupDetail?.group.hasPretty ?? false {
+                                OCGroupPrettyBadge()
+                            }
+                            if isGroupOwner {
+                                OCGroupRoleBadge(label: "群主")
+                            } else if isGroupManager {
+                                OCGroupRoleBadge(label: "管理员")
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            Text("群号 \(displayGroupNo)")
+                                .font(OCFont.regular(12))
+                                .foregroundColor(OCTheme.secondaryText)
+                                .lineLimit(1)
+                            Button {
+                                copyGroupNo()
+                            } label: {
+                                Text("复制")
+                                    .font(OCFont.medium(10))
+                                    .foregroundColor(OCTheme.orangeDeep)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(OCTheme.orangeSoft)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            Text(groupSearchable ? "可被搜索" : "不可被搜索")
+                                .font(OCFont.regular(9.5))
+                                .foregroundColor(OCTheme.secondaryText)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(OCTheme.fieldBackground)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                GroupQrView(groupId: groupIdValue)
+            } label: {
+                Image(systemName: "qrcode")
+                    .font(OCFont.regular(19))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 30, height: 30)
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink {
+                GroupProfileView(groupId: groupIdValue)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(OCFont.regular(16))
+                    .foregroundColor(OCTheme.secondaryText.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 12)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    // MARK: 成员卡片
+
+    private enum GroupGridItem: Identifiable {
+        case member(GroupMember)
+        case invite
+        case remove
+
+        var id: String {
+            switch self {
+            case .member(let member): return "m-\(member.user.id)"
+            case .invite: return "invite"
+            case .remove: return "remove"
+            }
+        }
+    }
+
+    private var groupGridItems: [GroupGridItem] {
+        var items: [GroupGridItem] = filteredGroupMembers.prefix(13).map { .member($0) }
+        items.append(.invite)
+        items.append(.remove)
+        return items
+    }
+
+    /// Android `MembersCard`：标题「群成员 N 人」+ 箭头，内嵌搜索框，5 列网格，末尾固定「邀请」「移除」。
+    private var groupMembersCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            NavigationLink {
+                MemberManageView(groupId: groupIdValue)
+            } label: {
+                HStack(spacing: 0) {
+                    Text("群成员")
+                        .font(OCFont.semibold(15))
+                        .foregroundColor(OCTheme.text)
+                    if !membersLocked {
+                        Spacer(minLength: 0)
+                        Text("\(max(groupMemberCount, groupMembers.count)) 人")
+                            .font(OCFont.regular(12))
+                            .foregroundColor(OCTheme.secondaryText)
+                        Image(systemName: "chevron.right")
+                            .font(OCFont.regular(12))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .padding(.leading, 2)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(membersLocked)
+
+            if membersLocked {
+                Text("群成员信息已隐藏")
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.vertical, 10)
+            } else {
+                groupMemberSearchField
+                if filteredGroupMembers.isEmpty {
+                    Text("没有找到匹配的成员")
+                        .font(OCFont.regular(11))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.vertical, 8)
+                }
+                groupMemberGrid
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var groupMemberSearchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(OCFont.regular(15))
+                .foregroundColor(OCTheme.secondaryText)
+            ZStack(alignment: .leading) {
+                if memberQuery.isEmpty {
+                    Text("搜索成员（昵称/群昵称/橘子号）")
+                        .font(OCFont.regular(13))
+                        .foregroundColor(OCTheme.secondaryText)
+                }
+                TextField("", text: $memberQuery)
+                    .font(OCFont.regular(13))
+                    .foregroundColor(OCTheme.text)
+                    .autocorrectionDisabled(true)
+                    .textInputAutocapitalization(.never)
+            }
+            if !memberQuery.isEmpty {
+                Button {
+                    memberQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(OCFont.regular(14))
+                        .foregroundColor(OCTheme.secondaryText)
                 }
                 .buttonStyle(.plain)
-            } else {
-                Text("群信息加载中…")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .background(OCTheme.fieldBackground)
+        .clipShape(Capsule())
+    }
+
+    private var groupMemberGrid: some View {
+        let items = groupGridItems
+        let rowCount = (items.count + 4) / 5
+        return VStack(spacing: 12) {
+            ForEach(0..<rowCount, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(0..<5, id: \.self) { col in
+                        let index = row * 5 + col
+                        if index < items.count {
+                            groupGridCell(items[index])
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func groupGridCell(_ item: GroupGridItem) -> some View {
+        switch item {
+        case .member(let member):
+            NavigationLink {
+                UserProfileView(userId: member.user.id, groupId: groupId)
+            } label: {
+                memberCell(member)
+            }
+            .buttonStyle(.plain)
+        case .invite:
+            NavigationLink {
+                InviteMembersView(groupId: groupIdValue)
+            } label: {
+                memberActionCell(
+                    icon: "plus",
+                    label: "邀请",
+                    tint: OCTheme.orange,
+                    background: OCTheme.orangeSoft,
+                    enabled: true
+                )
+            }
+            .buttonStyle(.plain)
+        case .remove:
+            NavigationLink {
+                MemberManageView(groupId: groupIdValue)
+            } label: {
+                memberActionCell(
+                    icon: "minus",
+                    label: "移除",
+                    tint: isGroupManager ? OCTheme.danger : OCTheme.secondaryText.opacity(0.6),
+                    background: isGroupManager ? OCTheme.dangerSoftFill : OCTheme.separator.opacity(0.5),
+                    enabled: isGroupManager
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(!isGroupManager)
+        }
+    }
+
+    private func memberCell(_ member: GroupMember) -> some View {
+        VStack(spacing: 4) {
+            ZStack(alignment: .topTrailing) {
+                OCAvatar(
+                    url: member.user.avatar,
+                    size: 44,
+                    name: member.displayName,
+                    vipLevel: member.user.effectiveVipLevel,
+                    pretty: member.user.isPretty
+                )
+                if member.isOwnerMember || member.isAdminMember {
+                    Circle()
+                        .fill(member.isOwnerMember ? OCTheme.orange : OCTheme.adminPurple)
+                        .frame(width: 12, height: 12)
+                        .overlay(
+                            Image(systemName: member.isOwnerMember ? "crown.fill" : "checkmark.shield.fill")
+                                .font(.system(size: 7, weight: .bold))
+                                .foregroundColor(.white)
+                        )
+                        .overlay(Circle().stroke(OCTheme.card, lineWidth: 1))
+                        .offset(x: 3, y: -3)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if member.isMuted {
+                    Circle()
+                        .fill(OCTheme.danger)
+                        .frame(width: 14, height: 14)
+                        .overlay(
+                            Image(systemName: "mic.slash.fill")
+                                .font(.system(size: 7, weight: .bold))
+                                .foregroundColor(.white)
+                        )
+                        .overlay(Circle().stroke(OCTheme.card, lineWidth: 1))
+                        .offset(x: -3, y: 3)
+                }
+            }
+            Text(member.displayName)
+                .font(OCFont.regular(10.5))
+                .foregroundColor(OCTheme.text)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+
+    private func memberActionCell(
+        icon: String,
+        label: String,
+        tint: Color,
+        background: Color,
+        enabled: Bool
+    ) -> some View {
+        VStack(spacing: 4) {
+            ZStack {
+                Circle()
+                    .fill(background)
+                    .frame(width: 44, height: 44)
+                Image(systemName: icon)
+                    .font(.system(size: 22, weight: .regular))
+                    .foregroundColor(tint)
+            }
+            Text(label)
+                .font(OCFont.regular(10.5))
+                .foregroundColor(tint)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.vertical, 4)
+        .opacity(enabled ? 1 : 0.6)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: 设置卡片
+
+    /// Android `GroupSettingsCard`：群名称 / 公告 / 全员禁言 / 群管理(isManager) / 成员信息可见 / 查找记录 / 置顶 / 免打扰 / 删除记录。
+    private var groupSettingsCard: some View {
+        VStack(spacing: 0) {
+            groupSettingsTop
+            groupSettingsBottom
+        }
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var groupSettingsTop: some View {
+        VStack(spacing: 0) {
+            groupNameRow
+            OCRowDivider(inset: 16)
+            groupNoticeRow
+            if isGroupManager {
+                OCRowDivider(inset: 16)
+                groupAllMutedRow
+                OCRowDivider(inset: 16)
+                groupManageRow
+            }
+            OCRowDivider(inset: 16)
+            groupMembersVisibleRow
+        }
+    }
+
+    private var groupSettingsBottom: some View {
+        VStack(spacing: 0) {
+            OCRowDivider(inset: 16)
+            groupSearchRow
+            OCRowDivider(inset: 16)
+            groupSwitchRow(title: "置顶聊天", isOn: pinnedBinding)
+            OCRowDivider(inset: 16)
+            groupSwitchRow(title: "消息免打扰", isOn: mutedBinding)
+            OCRowDivider(inset: 16)
+            groupDeleteChatRow
+        }
+    }
+
+    @ViewBuilder
+    private var groupNameRow: some View {
+        if isGroupOwner {
+            NavigationLink {
+                GroupEditView(groupId: groupIdValue)
+            } label: {
+                settingValueRow(title: "群名称", value: groupHeaderName, chevron: true)
+            }
+            .buttonStyle(.plain)
+        } else {
+            settingValueRow(title: "群名称", value: groupHeaderName, chevron: false)
+        }
+    }
+
+    private var groupNoticeRow: some View {
+        NavigationLink {
+            GroupNoticeView(groupId: groupIdValue)
+        } label: {
+            settingValueRow(title: "群公告", value: noticeSummaryText, chevron: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var groupAllMutedRow: some View {
+        HStack(spacing: 8) {
+            Text("全员禁言")
+                .font(OCFont.regular(15))
+                .foregroundColor(OCTheme.text)
+            Spacer(minLength: 0)
+            Toggle("", isOn: Binding(
+                get: { groupDetail?.group.isAllMuted ?? false },
+                set: { setAllMuted($0) }
+            ))
+            .labelsHidden()
+            .tint(OCTheme.orange)
+            .disabled(settingsBusy)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    /// 「群管理」行：仅 isManager 可见（满足诉求 6），value 显示待处理入群申请数。
+    private var groupManageRow: some View {
+        NavigationLink {
+            GroupManageView(groupId: groupIdValue)
+        } label: {
+            HStack(spacing: 0) {
+                Text("群管理")
+                    .font(OCFont.regular(15))
+                    .foregroundColor(OCTheme.text)
+                Spacer(minLength: 8)
+                Text(pendingJoinCount > 0 ? "入群申请 \(pendingJoinCount) 条待处理" : "入群申请、成员管理")
+                    .font(OCFont.regular(13))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineLimit(1)
+                Image(systemName: "chevron.right")
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText.opacity(0.8))
+                    .padding(.leading, 4)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 15)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var groupMembersVisibleRow: some View {
+        if isGroupManager {
+            HStack(spacing: 8) {
+                Text("成员信息可见")
+                    .font(OCFont.regular(15))
+                    .foregroundColor(OCTheme.text)
+                Spacer(minLength: 0)
+                Toggle("", isOn: Binding(
+                    get: { !(groupDetail?.group.isMembersHidden ?? false) },
+                    set: { setMembersVisible($0) }
+                ))
+                .labelsHidden()
+                .tint(OCTheme.orange)
+                .disabled(settingsBusy)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+        } else {
+            HStack(spacing: 0) {
+                Text("成员信息可见")
+                    .font(OCFont.regular(15))
+                    .foregroundColor(OCTheme.secondaryText)
+                Spacer(minLength: 0)
+                Text((groupDetail?.group.isMembersHidden ?? false) ? "已隐藏" : "可见")
                     .font(OCFont.regular(13))
                     .foregroundColor(OCTheme.secondaryText)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 15)
         }
-        .listRowBackground(OCTheme.card)
     }
 
-    private var clearSection: some View {
-        Section {
-            Button(role: .destructive) {
-                showClearConfirm = true
-            } label: {
-                HStack {
-                    Spacer(minLength: 0)
-                    Text(clearing ? "清空中…" : "清空聊天记录")
-                        .font(OCFont.semibold(15))
-                        .foregroundColor(OCTheme.danger)
-                    Spacer(minLength: 0)
-                }
-                .frame(height: 44)
+    private var groupSearchRow: some View {
+        Button {
+            showSearch = true
+        } label: {
+            HStack(spacing: 0) {
+                Text("查找聊天记录")
+                    .font(OCFont.regular(15))
+                    .foregroundColor(OCTheme.text)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText.opacity(0.8))
             }
-            .buttonStyle(.plain)
-            .disabled(clearing)
-        } footer: {
-            Text("删除后本机不再显示该会话；服务端会隐藏你的会话记录，不影响对方。")
+            .padding(.horizontal, 16)
+            .padding(.vertical, 15)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func groupSwitchRow(title: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(OCFont.regular(15))
+                .foregroundColor(OCTheme.text)
+            Spacer(minLength: 0)
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .tint(OCTheme.orange)
+                .disabled(updating || settingsBusy)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    private var groupDeleteChatRow: some View {
+        Button {
+            showClearConfirm = true
+        } label: {
+            HStack(spacing: 0) {
+                Text("删除聊天记录")
+                    .font(OCFont.regular(15))
+                    .foregroundColor(OCTheme.text)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 15)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(clearing)
+    }
+
+    private func settingValueRow(title: String, value: String?, chevron: Bool) -> some View {
+        HStack(spacing: 0) {
+            Text(title)
+                .font(OCFont.regular(15))
+                .foregroundColor(OCTheme.text)
+            Spacer(minLength: 8)
+            if let value, !value.isEmpty {
+                Text(value)
+                    .font(OCFont.regular(13))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineLimit(1)
+            }
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText.opacity(0.8))
+                    .padding(.leading, 4)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 15)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: 底部退出 / 解散
+
+    private var groupBottomButton: some View {
+        Button {
+            if isGroupOwner {
+                showDisbandConfirm = true
+            } else {
+                showLeaveConfirm = true
+            }
+        } label: {
+            Text(isGroupOwner ? "解散群聊" : "退出群聊")
+                .font(OCFont.semibold(15))
+                .foregroundColor(OCTheme.danger)
+                .frame(maxWidth: .infinity)
+                .frame(height: 50)
+                .background(OCTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 8)
+    }
+
+    // MARK: 封禁态
+
+    private var bannedContent: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 14)
+                VStack(spacing: 0) {
+                    ZStack {
+                        Circle()
+                            .fill(OCTheme.danger.opacity(0.1))
+                            .frame(width: 52, height: 52)
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(OCFont.regular(28))
+                            .foregroundColor(OCTheme.danger)
+                    }
+                    Text("群聊已被封禁")
+                        .font(OCFont.bold(17))
+                        .foregroundColor(OCTheme.text)
+                        .padding(.top, 12)
+                    Text(bannedReasonText)
+                        .font(OCFont.regular(13))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.top, 14)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 22)
+                .frame(maxWidth: .infinity)
+                .background(OCTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                if isGroupOwner {
+                    bannedActionButton(title: "解散群聊", color: OCTheme.danger) {
+                        showDisbandConfirm = true
+                    }
+                    .padding(.top, 18)
+                } else {
+                    bannedActionButton(title: "退出群聊", color: OCTheme.danger) {
+                        showLeaveConfirm = true
+                    }
+                    .padding(.top, 18)
+                }
+                Color.clear.frame(height: 24)
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+
+    private var bannedReasonText: String {
+        let reason = (groupDetail?.group.banReasonText ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return reason.isEmpty ? "违反社区规范" : reason
+    }
+
+    private func bannedActionButton(
+        title: String,
+        color: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(OCFont.semibold(15))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .background(color)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: 群聊业务
+
+    /// 群号复制（对齐 Android copyGroupNo）。
+    private func copyGroupNo() {
+        let number = displayGroupNo
+        guard !number.isEmpty else { return }
+        UIPasteboard.general.string = number
+        app.showToast("群号 \(number) 已复制")
+    }
+
+    /// 待处理入群申请数（仅管理员拉取，对齐 Android joinRequests.size）。
+    private func loadJoinRequestCount() async {
+        guard isGroupManager, let gid = groupId, gid > 0 else {
+            pendingJoinCount = 0
+            return
+        }
+        let requests = (try? await GroupService.joinRequests(gid)) ?? []
+        pendingJoinCount = requests.filter { $0.isPending }.count
+    }
+
+    private func setAllMuted(_ value: Bool) {
+        guard let gid = groupId, !settingsBusy else { return }
+        settingsBusy = true
+        Task {
+            do {
+                _ = try await GroupService.update(gid, body: ["allMuted": value])
+                await reloadGroupDetail()
+                app.showToast(value ? "已开启全员禁言" : "已关闭全员禁言")
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
+            settingsBusy = false
+        }
+    }
+
+    private func setMembersVisible(_ visible: Bool) {
+        guard let gid = groupId, !settingsBusy else { return }
+        settingsBusy = true
+        Task {
+            do {
+                _ = try await GroupService.update(gid, body: ["hideMembers": !visible])
+                await reloadGroupDetail()
+                app.showToast(visible ? "群成员信息已对所有人可见" : "群成员信息已隐藏")
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
+            settingsBusy = false
+        }
+    }
+
+    private func reloadGroupDetail() async {
+        guard let gid = groupId, gid > 0 else { return }
+        let loaded: GroupDetailResponse? = try? await APIClient.shared.get(
+            Endpoints.Path.group(gid)
+        )
+        if let loaded { groupDetail = loaded }
+        await app.refreshConversations()
+    }
+
+    private func leaveGroup() {
+        guard let gid = groupId, gid > 0 else { return }
+        Task {
+            do {
+                try await GroupService.leave(gid)
+                GroupEvents.changed(gid)
+                GroupEvents.left(gid)
+                app.showToast("已退出群聊")
+                await app.refreshConversations()
+                leaveAfterRemoval()
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
+        }
+    }
+
+    private func disbandGroup() {
+        guard let gid = groupId, gid > 0 else { return }
+        Task {
+            do {
+                try await GroupService.disband(gid)
+                GroupEvents.changed(gid)
+                GroupEvents.left(gid)
+                app.showToast("群聊已解散")
+                await app.refreshConversations()
+                leaveAfterRemoval()
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
         }
     }
 
@@ -818,6 +1418,7 @@ struct ChatInfoView: View {
             detail = response
             pinned = response.conversation.isPinned
             muted = response.conversation.isMuted
+            pendingJoinCount = 0
             if response.conversation.isGroup,
                let groupId = response.conversation.groupId,
                groupId > 0 {
@@ -825,6 +1426,7 @@ struct ChatInfoView: View {
                     Endpoints.Path.group(groupId)
                 )
                 groupDetail = loaded
+                await loadJoinRequestCount()
             } else {
                 await loadPeerState()
             }

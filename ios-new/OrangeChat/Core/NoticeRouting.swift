@@ -8,6 +8,7 @@ enum NoticeRouting {
         "join_request",
         "join_approved",
         "join_rejected",
+        "group_invitation",
         "member_joined",
         "member_removed",
         "member_left",

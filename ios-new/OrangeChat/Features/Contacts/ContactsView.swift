@@ -195,20 +195,20 @@ struct ContactsView: View {
                     Button {
                         tab = index
                     } label: {
-                        ZStack(alignment: .bottom) {
-                            Text(title)
-                                .font(tab == index ? OCFont.semibold(14) : OCFont.regular(14))
-                                .foregroundColor(tab == index ? OCTheme.orange : OCTheme.secondaryText)
-                            if tab == index {
-                                Capsule()
-                                    .fill(OCTheme.orange)
-                                    .frame(width: 18, height: 3)
-                                    .padding(.bottom, 4)
+                        Text(title)
+                            .font(tab == index ? OCFont.semibold(14) : OCFont.regular(14))
+                            .foregroundColor(tab == index ? OCTheme.orange : OCTheme.secondaryText)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .overlay(alignment: .bottom) {
+                                if tab == index {
+                                    Capsule()
+                                        .fill(OCTheme.orange)
+                                        .frame(width: 18, height: 3)
+                                        .padding(.bottom, 4)
+                                }
                             }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .contentShape(Rectangle())
+                            .frame(height: 42)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }

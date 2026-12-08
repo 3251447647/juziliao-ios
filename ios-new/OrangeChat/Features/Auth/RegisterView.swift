@@ -28,6 +28,12 @@ struct RegisterView: View {
 
     private let emailRegex = try? NSRegularExpression(pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 
+    /// 未登录直接进注册页时 publicConfig 可能仍是 nil（bootstrap 末尾才拉取，且失败会被吞掉）。
+    private var configMissingOrStale: Bool {
+        app.publicConfig == nil
+    }
+
+    /// 始终读取最新的 publicConfig：@Published 变化会触发本视图重新求值。
     private var emailEnabled: Bool {
         app.publicConfig?.emailVerificationEnabled == true
     }
@@ -83,6 +89,11 @@ struct RegisterView: View {
             LegalTextView(document: document) {
                 legalDocument = nil
             }
+        }
+        .task {
+            // 兜底：配置缺失时进入注册页立即强拉一次，拉到后 emailEnabled 随 @Published 刷新；
+            // 已有配置时只走缓存判断（超过 5 分钟会自动重拉）。
+            await app.loadPublicConfig(force: configMissingOrStale)
         }
         .task(id: countdown) {
             guard countdown > 0 else { return }
