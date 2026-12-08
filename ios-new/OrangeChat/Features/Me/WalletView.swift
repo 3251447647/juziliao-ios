@@ -24,6 +24,8 @@ struct WalletView: View {
 
     @State private var showWithdraw = false
     @State private var showRecharge = false
+    @State private var rechargeOptionsEnabled = false
+    @State private var rechargeOptionsTried = false
     @State private var withdrawalsExpanded = false
     @State private var withdrawals: [WithdrawRecord] = []
 
@@ -171,7 +173,18 @@ struct WalletView: View {
                 HStack(spacing: 10) {
                     if rechargeEnabled {
                         Button {
-                            showRecharge = true
+                            if rechargeOptionsEnabled {
+                                showRecharge = true
+                            } else {
+                                Task {
+                                    if !rechargeOptionsEnabled { await loadRechargeOptions() }
+                                    if rechargeOptionsEnabled {
+                                        showRecharge = true
+                                    } else {
+                                        app.showToast("线上充值暂未开放")
+                                    }
+                                }
+                            }
                         } label: {
                             Text("充值")
                                 .font(OCFont.semibold(14))
@@ -608,7 +621,21 @@ struct WalletView: View {
             if transactions.isEmpty { errorText = OCPageError.text(of: error) }
         }
         await loadWithdrawals()
+        await loadRechargeOptions()
         loading = false
+    }
+
+    /// 与 Android `load()` 一致：额外取一次 `/wallet/recharge/options`，
+    /// 未开放时点「充值」只提示，不进入充值页。
+    private func loadRechargeOptions() async {
+        guard !rechargeOptionsTried else { return }
+        rechargeOptionsTried = true
+        do {
+            let options: RechargeOptions = try await APIClient.shared.get("/wallet/recharge/options")
+            rechargeOptionsEnabled = options.enabled
+        } catch {
+            rechargeOptionsTried = false
+        }
     }
 
     private func loadBill(_ page: Int) async {
