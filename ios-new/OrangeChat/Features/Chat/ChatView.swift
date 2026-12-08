@@ -102,6 +102,8 @@ struct ChatView: View {
     @State private var routeTarget: ChatRouteTarget?
     @State private var showRoute = false
     @State private var callCard: ChatCallCardTarget?
+    @State private var showNoticeSheet = false
+    @State private var noticeSheetGroupId: Int?
 
     private var meId: Int { app.me?.id ?? 0 }
     private var conversation: Conversation? { app.conversation(id: conversationId) }
@@ -234,6 +236,11 @@ struct ChatView: View {
         .navigationDestination(isPresented: $showRoute) {
             routeDestination
         }
+        .navigationDestination(isPresented: $showNoticeSheet) {
+            if let groupId = noticeSheetGroupId {
+                ChatGroupNoticeView(groupId: groupId)
+            }
+        }
         .navigationDestination(isPresented: $showAvatarProfile) {
             if let target = avatarProfileTarget {
                 UserProfileView(userId: target.id, groupId: target.groupId)
@@ -282,6 +289,7 @@ struct ChatView: View {
         }
         .onChange(of: draft) { value in
             ChatDraftStore.save(value, conversationId: conversationId)
+            updateMentionState(value)
         }
         .toolbar(.hidden, for: .tabBar)
     }
@@ -715,7 +723,7 @@ struct ChatView: View {
                     },
                     onCardTap: {
                         if let card = row.card {
-                            modal = .card(ChatCardTarget(id: message.id, card: card))
+                            handleCardTap(message, card: card)
                         }
                     },
                     onVoiceTap: {
@@ -737,10 +745,19 @@ struct ChatView: View {
                             groupId: isGroup ? conversation?.groupId : nil
                         )
                         showAvatarProfile = true
-                    }
+                    },
+                    mentionsMe: mentionsMe(message)
                 )
             }
         }
+    }
+
+    /// 该消息是否 @ 了我：群聊里命中我的群昵称/昵称，或出现 @全体成员 / @所有人。
+    private func mentionsMe(_ message: Message) -> Bool {
+        guard isGroup, (message.senderId ?? 0) != meId, !message.isRecalled else { return false }
+        guard let content = message.content, content.contains("@") else { return false }
+        let myName = (app.me?.displayName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return ChatMentionDecorator.mentionsMe(content, myName: myName)
     }
 
     // MARK: 底部栏
@@ -964,9 +981,6 @@ struct ChatView: View {
     private var inputField: some View {
         TextField("发消息…", text: $draft, axis: .vertical)
             .focused($inputFocused)
-            .onChange(of: draft) { value in
-                updateMentionState(value)
-            }
             .font(OCFont.bodyLarge)
             .foregroundColor(OCTheme.text)
             .lineLimit(1...4)
@@ -2508,8 +2522,8 @@ struct ChatView: View {
             }
         case "group_notice":
             if card.groupId > 0 {
-                routeTarget = .groupNotice(card.groupId)
-                showRoute = true
+                noticeSheetGroupId = card.groupId
+                showNoticeSheet = true
             } else {
                 modal = .card(ChatCardTarget(id: message.id, card: card))
             }
@@ -2587,14 +2601,14 @@ struct ChatView: View {
         case .groupApply(let groupId, let pending):
             GroupApplyView(groupId: groupId, initialPending: pending)
         case .groupNotice(let groupId):
-            GroupNoticeView(groupId: groupId)
+            ChatGroupNoticeView(groupId: groupId)
         case .vipShop:
             VipShopView()
         case .addFriend(let keyword):
             AddFriendView(initialKeyword: keyword)
         case .chat(let id):
             ChatView(conversationId: id)
-        case .none:
+        default:
             EmptyView()
         }
     }

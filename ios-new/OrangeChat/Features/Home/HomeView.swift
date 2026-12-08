@@ -329,7 +329,7 @@ struct HomeView: View {
                     if !notifyEnabled && !notifyBannerDismissed {
                         NotificationOffBanner(
                             onOpenSettings: {
-                                HomeNoticeAuthorization.openSettings()
+                                OCPushAuthorization.openSettings()
                                 notifyBannerDismissed = true
                             },
                             onDismiss: { notifyBannerDismissed = true }
@@ -649,7 +649,7 @@ struct HomeView: View {
 
     private func refreshNoticeAuth() {
         Task {
-            notifyEnabled = await HomeNoticeAuthorization.load()
+            notifyEnabled = await OCPushAuthorization.isEnabled()
         }
     }
 
@@ -1184,47 +1184,6 @@ private struct HomeListSkeleton: View {
     }
 }
 
-// MARK: - 通知未开启横幅
-
-/// Android `NotificationOffBanner`：OrangeSoft 整条，橙色「去开启」提示 + 关闭。
-private struct NotificationOffBanner: View {
-    let onOpenSettings: () -> Void
-    let onDismiss: () -> Void
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Image(systemName: "bell.slash.fill")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(OCTheme.orangeDeep)
-            Color.clear.frame(width: 6, height: 1)
-            Text("通知权限未开启，点此开启")
-                .font(OCFont.regular(12))
-                .foregroundColor(OCTheme.orangeDeep)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("去开启")
-                .font(OCFont.semibold(12))
-                .foregroundColor(OCTheme.orange)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("关闭提醒")
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 7)
-        .background(OCTheme.orangeSoft)
-        .contentShape(Rectangle())
-        .onTapGesture { onOpenSettings() }
-    }
-}
-
 // MARK: - 长按操作面板
 
 /// Android `ConversationActionsDialog`（JuziActionSheet）：标题 + 上一条消息 + 3 个操作。
@@ -1422,30 +1381,6 @@ private enum HomeAnnouncementStore {
             hash = hash &* 0x0000_0100_0000_01B3
         }
         return hash
-    }
-}
-
-private enum HomeNoticeAuthorization {
-    /// 与 Android `NotificationAccess.enabled` 对应：未授权时首页顶部展示「去开启」横幅。
-    static func load() async -> Bool {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        return settings.authorizationStatus == .authorized
-            || settings.authorizationStatus == .provisional
-    }
-
-    /// 未授权时先弹系统授权，用户拒绝后跳到 App 设置页。
-    static func openSettings() {
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
-            let status = settings.authorizationStatus
-            DispatchQueue.main.async {
-                if status == .notDetermined {
-                    center.requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
-                } else if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
-                }
-            }
-        }
     }
 }
 
