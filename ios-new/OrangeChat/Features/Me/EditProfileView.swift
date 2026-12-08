@@ -88,7 +88,7 @@ struct EditProfileView: View {
                 currentEmail: app.me?.email ?? "",
                 verified: app.me?.emailVerified == true,
                 verificationEnabled: app.publicConfig?.emailVerificationEnabled == true,
-                serviceAvailable: app.publicConfig?.emailVerificationAvailable ?? true
+                serviceAvailable: app.publicConfig?.emailVerificationAvailable ?? false
             ) { message in
                 showEmailSheet = false
                 app.showToast(message)

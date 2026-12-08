@@ -119,7 +119,7 @@ struct SettingsView: View {
                     .foregroundColor(OCTheme.secondaryText)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 10)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 14)
             }
         }
         .background(OCTheme.background)

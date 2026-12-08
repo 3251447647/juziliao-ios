@@ -186,7 +186,7 @@ struct PrettyIdShopView: View {
                     Text("橘子币余额")
                         .font(OCFont.regular(11))
                         .foregroundColor(OCTheme.secondaryText)
-                    Text(Formatters.coins(coins))
+                    Text("\(coins)")
                         .font(OCFont.bold(23))
                         .foregroundColor(OCTheme.text)
                 }
