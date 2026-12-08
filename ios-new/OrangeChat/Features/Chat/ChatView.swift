@@ -1907,6 +1907,9 @@ struct ChatView: View {
             ChatCameraPicker(
                 onImage: { image in
                     Task { await sendCameraImage(image) }
+                },
+                onFinish: {
+                    fullScreen = nil
                 }
             )
             .ignoresSafeArea()
