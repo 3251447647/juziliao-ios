@@ -726,8 +726,7 @@ struct ChatView: View {
                 scrollTo(target, proxy: proxy)
             }
             .onAppear {
-                guard let last = rows.last?.id else { return }
-                proxy.scrollTo(last, anchor: .bottom)
+                scrollToBottomOnEnter(proxy)
             }
             .overlay(alignment: .bottomTrailing) {
                 if !isAtBottom && !selecting {
@@ -2503,6 +2502,18 @@ struct ChatView: View {
             withAnimation(.easeOut(duration: 0.22)) {
                 proxy.scrollTo(target, anchor: .bottom)
             }
+        }
+    }
+
+    /// 进入会话定位到底部：LazyVStack 首次布局高度不足，单次 scrollTo 可能停在中间，
+    /// 所以立即滚一次、等布局稳定后再补一次。
+    private func scrollToBottomOnEnter(_ proxy: ScrollViewProxy) {
+        guard let last = rows.last?.id else { return }
+        proxy.scrollTo(last, anchor: .bottom)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard isAtBottom || rows.last?.id == last else { return }
+            proxy.scrollTo(last, anchor: .bottom)
         }
     }
 
