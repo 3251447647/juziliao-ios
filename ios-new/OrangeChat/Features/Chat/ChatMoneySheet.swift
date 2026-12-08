@@ -413,11 +413,6 @@ struct ChatMoneySheet: View {
                     .padding(.vertical, 24)
             }
         }
-        if let formError {
-            Text(formError)
-                .font(OCFont.bodySmall)
-                .foregroundColor(OCTheme.danger)
-        }
     }
 
     private func giftCatalogTabs(catalog: GiftCatalogResponse) -> [ChatSegOption] {

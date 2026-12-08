@@ -297,7 +297,7 @@ struct HomeView: View {
                 .fill(OCTheme.separator)
                 .frame(height: 0.5)
         }
-        .background(OCTheme.card)
+        .background(OCTheme.card.ignoresSafeArea(edges: .top))
     }
 
     private func homeBarButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -305,7 +305,7 @@ struct HomeView: View {
             Image(systemName: icon)
                 .font(OCFont.iconBar)
                 .foregroundColor(OCTheme.text)
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1247,12 +1247,6 @@ private struct ConversationActionsSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Capsule()
-                .fill(Color(hex: 0x7C5A35, alpha: 0.12))
-                .frame(width: 38, height: 4)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 10)
-
             VStack(alignment: .leading, spacing: 3) {
                 Text(conversation.displayTitle)
                     .font(OCFont.semibold(16))
@@ -1266,7 +1260,7 @@ private struct ConversationActionsSheet: View {
                 }
             }
             .padding(.horizontal, 22)
-            .padding(.top, 12)
+            .padding(.top, 24)
             .padding(.bottom, 10)
 
             actionRow(

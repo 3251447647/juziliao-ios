@@ -59,40 +59,40 @@ struct GroupMemberSettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
-                let changed = GroupEvents.groupId(from: note)
-                guard changed == 0 || changed == groupId else { return }
-                Task { await load(force: true) }
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
+            let changed = GroupEvents.groupId(from: note)
+            guard changed == 0 || changed == groupId else { return }
+            Task { await load(force: true) }
+        }
+        .overlay {
+            if showBlacklistDialog {
+                OCInputOverlay(
+                    title: "拉黑并移出群聊",
+                    placeholder: "填写拉黑原因",
+                    initialValue: "违反群规",
+                    confirmText: "确认拉黑",
+                    maxLength: 50,
+                    onConfirm: { reason in
+                        showBlacklistDialog = false
+                        blacklist(reason)
+                    },
+                    onDismiss: { showBlacklistDialog = false }
+                )
             }
-            .overlay {
-                if showBlacklistDialog {
-                    OCInputOverlay(
-                        title: "拉黑并移出群聊",
-                        placeholder: "填写拉黑原因",
-                        initialValue: "违反群规",
-                        confirmText: "确认拉黑",
-                        maxLength: 50,
-                        onConfirm: { reason in
-                            showBlacklistDialog = false
-                            blacklist(reason)
-                        },
-                        onDismiss: { showBlacklistDialog = false }
-                    )
-                }
-                if showRemoveConfirm, let member {
-                    OCConfirmOverlay(
-                        title: "移出本群",
-                        message: "确定将「\(member.displayName)」移出本群吗？移出后对方将无法继续在该群发言。",
-                        confirmText: "移出",
-                        danger: true,
-                        onConfirm: {
-                            showRemoveConfirm = false
-                            removeMember()
-                        },
-                        onDismiss: { showRemoveConfirm = false }
-                    )
-                }
+            if showRemoveConfirm, let member {
+                OCConfirmOverlay(
+                    title: "移出本群",
+                    message: "确定将「\(member.displayName)」移出本群吗？移出后对方将无法继续在该群发言。",
+                    confirmText: "移出",
+                    danger: true,
+                    onConfirm: {
+                        showRemoveConfirm = false
+                        removeMember()
+                    },
+                    onDismiss: { showRemoveConfirm = false }
+                )
             }
+        }
     }
 
     @ViewBuilder

@@ -148,8 +148,16 @@ struct ChatMessageRow: View {
                 Spacer(minLength: 0)
             }
             bodyColumn
+            // Android `MessageItem`：头像用 `Modifier.clickable(onClick = onAvatarClick)`，不参与长按菜单。
             if isMine {
                 avatar
+                    .highPriorityGesture(
+                        TapGesture().onEnded {
+                            if !selecting {
+                                onAvatarTap?()
+                            }
+                        }
+                    )
             }
             if selecting && !isMine {
                 Spacer(minLength: 0)
@@ -191,7 +199,9 @@ struct ChatMessageRow: View {
         )
         .contentShape(Circle())
         .onTapGesture {
-            if !selecting, !isMine {
+            if selecting {
+                onSelectToggle()
+            } else if !isMine {
                 onAvatarTap?()
             }
         }

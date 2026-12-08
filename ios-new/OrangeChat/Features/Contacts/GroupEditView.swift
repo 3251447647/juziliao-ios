@@ -37,9 +37,9 @@ struct GroupEditView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
-            .onChange(of: pickedItem) { _ in
-                uploadAvatar()
-            }
+        .onChange(of: pickedItem) { _ in
+            uploadAvatar()
+        }
     }
 
     @ViewBuilder

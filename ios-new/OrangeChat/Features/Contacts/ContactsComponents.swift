@@ -1145,7 +1145,6 @@ struct OCGroupNoticeRow: View {
     let notice: Notice
     var groupTitle: String = ""
     var groupAvatar: String = ""
-    let onTap: () -> Void
 
     private var actor: User? {
         guard let actor = notice.actor, actor.id > 0 else { return nil }
@@ -1225,7 +1224,6 @@ struct OCGroupNoticeRow: View {
         .background(OCTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(Rectangle())
-        .onTapGesture(perform: onTap)
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
     }

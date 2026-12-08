@@ -1888,6 +1888,7 @@ struct ChatView: View {
                     mergeMessage(message)
                 }
             )
+            .environmentObject(app)
         case .pinned:
             pinnedListSheet
         }

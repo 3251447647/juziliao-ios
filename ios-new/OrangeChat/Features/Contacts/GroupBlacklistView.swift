@@ -25,26 +25,26 @@ struct GroupBlacklistView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
-                let changed = GroupEvents.groupId(from: note)
-                guard changed == 0 || changed == groupId else { return }
-                Task { await load(force: true) }
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
+            let changed = GroupEvents.groupId(from: note)
+            guard changed == 0 || changed == groupId else { return }
+            Task { await load(force: true) }
+        }
+        .overlay {
+            if let target {
+                OCConfirmOverlay(
+                    title: "移出黑名单",
+                    message: "确定将「\(target.displayName)」移出黑名单吗？移出后对方可以重新申请入群。",
+                    confirmText: "移出",
+                    danger: true,
+                    onConfirm: {
+                        self.target = nil
+                        remove(target)
+                    },
+                    onDismiss: { self.target = nil }
+                )
             }
-            .overlay {
-                if let target {
-                    OCConfirmOverlay(
-                        title: "移出黑名单",
-                        message: "确定将「\(target.displayName)」移出黑名单吗？移出后对方可以重新申请入群。",
-                        confirmText: "移出",
-                        danger: true,
-                        onConfirm: {
-                            self.target = nil
-                            remove(target)
-                        },
-                        onDismiss: { self.target = nil }
-                    )
-                }
-            }
+        }
     }
 
     @ViewBuilder
