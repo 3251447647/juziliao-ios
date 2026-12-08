@@ -469,6 +469,14 @@ struct ChatCardDetailSheet: View {
     @State private var errorText: String?
     @State private var redPacket: RedPacketDetail?
     @State private var transfer: TransferDetail?
+    @State private var acted = false
+    @State private var claimedBefore = false
+    @State private var claimAmount = 0
+    @State private var actionBusy = false
+    @State private var actionError: String?
+
+    /// 我的用户 id：决定转账卡片是「收款」还是「退回」，以及是否可领红包。
+    var myUserId: Int = 0
 
     var body: some View {
         ScrollView {
@@ -482,6 +490,7 @@ struct ChatCardDetailSheet: View {
                     }
                 } else {
                     detailContent
+                    actionArea
                 }
                 Button {
                     dismiss()
@@ -564,7 +573,7 @@ struct ChatCardDetailSheet: View {
         VStack(spacing: 0) {
             ChatCardInfoRow(title: "发送者", value: detail.senderName.isEmpty ? "橘子用户" : detail.senderName)
             ChatCardInfoRow(title: "类型", value: card.displayTitle)
-            ChatCardInfoRow(title: "状态", value: card.statusText)
+            ChatCardInfoRow(title: "状态", value: statusText(detail.status))
             ChatCardInfoRow(
                 title: "金额",
                 value: detail.amountHidden ? "领取后可见" : "\(ChatCardFormat.coin(detail.amount)) 橘子币"
@@ -612,7 +621,7 @@ struct ChatCardDetailSheet: View {
     private func transferContent(_ detail: TransferDetail) -> some View {
         VStack(spacing: 0) {
             ChatCardInfoRow(title: "金额", value: "\(ChatCardFormat.coin(detail.amount)) 橘子币")
-            ChatCardInfoRow(title: "状态", value: card.statusText)
+            ChatCardInfoRow(title: "状态", value: statusText(detail.status))
             ChatCardInfoRow(title: "付款方", value: detail.senderName.isEmpty ? "橘子用户" : detail.senderName)
             ChatCardInfoRow(title: "收款方", value: detail.receiverName.isEmpty ? "橘子用户" : detail.receiverName)
             ChatCardInfoRow(title: "备注", value: detail.note.isEmpty ? "无" : detail.note)
@@ -658,6 +667,171 @@ struct ChatCardDetailSheet: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
+    // MARK: 领取 / 收款 / 退回
+
+    @ViewBuilder
+    private var actionArea: some View {
+        VStack(spacing: 8) {
+            if let actionError {
+                Text(actionError)
+                    .font(.system(size: 12))
+                    .foregroundColor(OCTheme.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            switch card.kind {
+            case "red_packet":
+                if acted, claimAmount > 0 {
+                    Text("已领取 \(ChatCardFormat.coin(Double(claimAmount))) 橘子币，可在钱包查看")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(OCTheme.goldText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if claimedBefore {
+                    Text(claimAmount > 0
+                         ? "已领取 \(ChatCardFormat.coin(Double(claimAmount))) 橘子币"
+                         : "你已领取过该红包")
+                        .font(.system(size: 13))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if canClaimRedPacket {
+                    actionButton(title: "领取红包", primary: true) {
+                        await claimRedPacket()
+                    }
+                }
+            case "transfer":
+                if canAcceptTransfer {
+                    actionButton(title: "确认收款", primary: true) {
+                        await acceptTransfer()
+                    }
+                } else if canRefundTransfer {
+                    actionButton(title: "退回转账", primary: false) {
+                        await refundTransfer()
+                    }
+                }
+            default:
+                EmptyView()
+            }
+        }
+    }
+
+    private func actionButton(title: String, primary: Bool, action: @escaping () async -> Void) -> some View {
+        Button {
+            guard !actionBusy else { return }
+            Task { await action() }
+        } label: {
+            ZStack {
+                if actionBusy {
+                    ProgressView().tint(primary ? .white : OCTheme.orange)
+                } else {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(primary ? .white : OCTheme.orange)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 46)
+            .background(primary ? OCTheme.orange : OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(primary ? Color.clear : OCTheme.orange.opacity(0.5), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(actionBusy)
+    }
+
+    private var canClaimRedPacket: Bool {
+        guard card.kind == "red_packet", let redPacket else { return false }
+        if acted || claimedBefore { return false }
+        if redPacket.status == "expired" || redPacket.status == "finished" { return false }
+        if redPacket.remainingCount <= 0 { return false }
+        if myUserId > 0 && redPacket.senderId == myUserId { return false }
+        // 专属红包只有指定领取人可领。
+        if redPacket.kind == "exclusive", redPacket.targetUserId > 0, redPacket.targetUserId != myUserId {
+            return false
+        }
+        return true
+    }
+
+    private var canAcceptTransfer: Bool {
+        guard card.kind == "transfer", let transfer else { return false }
+        return transfer.status == "pending" && myUserId > 0 && transfer.receiverId == myUserId
+    }
+
+    private var canRefundTransfer: Bool {
+        guard card.kind == "transfer", let transfer else { return false }
+        guard transfer.status == "pending", myUserId > 0 else { return false }
+        return transfer.senderId == myUserId
+    }
+
+    private func claimRedPacket() async {
+        guard card.redPacketId > 0 else { return }
+        actionBusy = true
+        actionError = nil
+        do {
+            let response: ChatClaimResponse = try await APIClient.shared.post(
+                "/red-packets/\(card.redPacketId)/claim"
+            )
+            claimAmount = response.amount
+            acted = true
+            if let detail = response.redPacket {
+                redPacket = detail
+            }
+        } catch {
+            actionError = OCPageError.text(of: error)
+        }
+        actionBusy = false
+        await load()
+    }
+
+    private func acceptTransfer() async {
+        guard card.transferId > 0 else { return }
+        actionBusy = true
+        actionError = nil
+        do {
+            let response: ChatTransferAcceptResponse = try await APIClient.shared.post(
+                "/transfers/\(card.transferId)/accept"
+            )
+            if let detail = response.transfer {
+                transfer = detail
+            }
+        } catch {
+            actionError = OCPageError.text(of: error)
+        }
+        actionBusy = false
+        await load()
+    }
+
+    private func refundTransfer() async {
+        guard card.transferId > 0 else { return }
+        actionBusy = true
+        actionError = nil
+        do {
+            let response: ChatTransferAcceptResponse = try await APIClient.shared.post(
+                "/transfers/\(card.transferId)/refund"
+            )
+            if let detail = response.transfer {
+                transfer = detail
+            }
+        } catch {
+            actionError = OCPageError.text(of: error)
+        }
+        actionBusy = false
+        await load()
+    }
+
+    private func statusText(_ raw: String) -> String {
+        switch raw.lowercased() {
+        case "pending": return "待收款"
+        case "active": return "可领取"
+        case "finished": return "已领完"
+        case "expired": return "已过期"
+        case "accepted": return "已收款"
+        case "refunded": return "已退回"
+        default: return card.statusText
+        }
+    }
+
     private func load() async {
         guard !loading else { return }
         let needsRemote = (card.kind == "red_packet" && card.redPacketId > 0)
@@ -669,6 +843,10 @@ struct ChatCardDetailSheet: View {
             if card.kind == "red_packet" {
                 let response: RedPacketEnvelope = try await APIClient.shared.get("/red-packets/\(card.redPacketId)")
                 redPacket = response.redPacket
+                claimedBefore = response.claimed
+                if response.claimAmount > 0, claimAmount == 0 {
+                    claimAmount = Int(response.claimAmount)
+                }
             } else {
                 let response: TransferEnvelope = try await APIClient.shared.get("/transfers/\(card.transferId)")
                 transfer = response.transfer
@@ -784,11 +962,14 @@ private struct RedPacketDetail: Decodable {
     var status: String = ""
     var amountHidden: Bool = false
     var senderName: String = ""
+    var senderId: Int = 0
+    var targetUserId: Int = 0
+    var expiresAt: Int64 = 0
     var claims: [RedPacketClaim] = []
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, amount, count, remainingCoins, remainingCount, greeting
-        case status, amountHidden, senderName, claims
+        case status, amountHidden, senderName, senderId, targetUserId, expiresAt, claims
     }
 
     init() {}
@@ -805,6 +986,9 @@ private struct RedPacketDetail: Decodable {
         status = ChatCardDecode.string(container, .status)
         amountHidden = ChatCardDecode.bool(container, .amountHidden)
         senderName = ChatCardDecode.string(container, .senderName)
+        senderId = ChatCardDecode.int(container, .senderId)
+        targetUserId = ChatCardDecode.int(container, .targetUserId)
+        expiresAt = Int64(ChatCardDecode.int(container, .expiresAt))
         claims = ((try? container.decodeIfPresent([RedPacketClaim].self, forKey: .claims))) ?? []
     }
 }
@@ -850,10 +1034,12 @@ private struct TransferDetail: Decodable {
     var status: String = ""
     var senderName: String = ""
     var receiverName: String = ""
+    var senderId: Int = 0
+    var receiverId: Int = 0
     var createdAt: Int64 = 0
 
     private enum CodingKeys: String, CodingKey {
-        case id, amount, note, status, senderName, receiverName, createdAt
+        case id, amount, note, status, senderName, receiverName, senderId, receiverId, createdAt
     }
 
     init() {}
@@ -866,6 +1052,42 @@ private struct TransferDetail: Decodable {
         status = ChatCardDecode.string(container, .status)
         senderName = ChatCardDecode.string(container, .senderName)
         receiverName = ChatCardDecode.string(container, .receiverName)
+        senderId = ChatCardDecode.int(container, .senderId)
+        receiverId = ChatCardDecode.int(container, .receiverId)
         createdAt = Int64(ChatCardDecode.int(container, .createdAt))
+    }
+}
+
+/// POST /red-packets/:id/claim 响应：{ amount, redPacket, coins }
+private struct ChatClaimResponse: Decodable {
+    var amount: Int = 0
+    var coins: Int = 0
+    var redPacket: RedPacketDetail?
+
+    private enum CodingKeys: String, CodingKey { case amount, coins, redPacket }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let container = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        amount = ChatCardDecode.int(container, .amount)
+        coins = ChatCardDecode.int(container, .coins)
+        redPacket = try? container.decodeIfPresent(RedPacketDetail.self, forKey: .redPacket)
+    }
+}
+
+/// POST /transfers/:id/accept、/refund 响应：{ transfer, coins }
+private struct ChatTransferAcceptResponse: Decodable {
+    var transfer: TransferDetail?
+    var coins: Int = 0
+
+    private enum CodingKeys: String, CodingKey { case transfer, coins }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let container = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        transfer = try? container.decodeIfPresent(TransferDetail.self, forKey: .transfer)
+        coins = ChatCardDecode.int(container, .coins)
     }
 }

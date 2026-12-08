@@ -7,17 +7,17 @@ import SwiftUI
 @MainActor
 struct MainTabView: View {
     @EnvironmentObject private var app: AppState
-    @State private var selection = 0
+    @ObservedObject private var tabs = MainTabRouter.shared
 
     var body: some View {
-        TabView(selection: $selection) {
+        TabView(selection: $tabs.selection) {
             NavigationStack {
                 HomeView()
             }
             .tabItem {
                 Label("首页", systemImage: "bubble.left.and.bubble.right.fill")
             }
-            .tag(0)
+            .tag(MainTabRouter.Tab.home.rawValue)
 
             NavigationStack {
                 ContactsView()
@@ -25,7 +25,7 @@ struct MainTabView: View {
             .tabItem {
                 Label("通讯录", systemImage: "person.2.fill")
             }
-            .tag(1)
+            .tag(MainTabRouter.Tab.contacts.rawValue)
 
             NavigationStack {
                 DiscoverView()
@@ -33,7 +33,7 @@ struct MainTabView: View {
             .tabItem {
                 Label("发现", systemImage: "safari.fill")
             }
-            .tag(2)
+            .tag(MainTabRouter.Tab.discover.rawValue)
 
             NavigationStack {
                 MeView()
@@ -41,9 +41,28 @@ struct MainTabView: View {
             .tabItem {
                 Label("我的", systemImage: "person.crop.circle.fill")
             }
-            .tag(3)
+            .tag(MainTabRouter.Tab.mine.rawValue)
         }
         .tint(OCTheme.orange)
     }
+}
 
+/// 根 Tab 选中态：首页空态「去通讯录」等跨页跳转用它切换（对应 Android `nav.resetTo(MainTab)`）。
+@MainActor
+final class MainTabRouter: ObservableObject {
+    enum Tab: Int {
+        case home = 0
+        case contacts = 1
+        case discover = 2
+        case mine = 3
+    }
+
+    static let shared = MainTabRouter()
+    @Published var selection: Int = Tab.home.rawValue
+
+    private init() {}
+
+    func select(_ tab: Tab) {
+        selection = tab.rawValue
+    }
 }

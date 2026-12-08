@@ -17,6 +17,8 @@ struct MeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
+                Color.clear.frame(height: 8)
+
                 MeHeroView(user: me, onQr: { showQr = true })
 
                 MeVipCardView(
@@ -81,8 +83,7 @@ struct MeView: View {
             }
         }
         .background(OCTheme.meCream)
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationTitle("我的")
+        .toolbar(.hidden, for: .navigationBar)
         .refreshable { await app.refreshMe() }
         .task { await app.refreshMe() }
         .navigationDestination(isPresented: navWallet) { WalletView() }
@@ -196,6 +197,7 @@ struct MeHeroView: View {
                 .padding(.top, 9)
             }
             .frame(maxWidth: .infinity)
+            .padding(.top, 8)
 
             Button(action: onQr) {
                 ZStack {
@@ -209,7 +211,6 @@ struct MeHeroView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("我的二维码")
-            .padding(.top, 8)
             .padding(.trailing, 16)
         }
     }

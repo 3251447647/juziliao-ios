@@ -331,31 +331,38 @@ struct ChatInfoView: View {
     }
 
     private func memberRow(_ member: GroupMember) -> some View {
-        HStack(spacing: 10) {
-            OCAvatar(
-                url: member.user.avatar,
-                size: 36,
-                corner: 10,
-                name: member.displayName
-            )
-            VStack(alignment: .leading, spacing: 2) {
-                Text(member.displayName)
-                    .font(.system(size: 14))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                if !memberRole(member).isEmpty {
-                    Text(memberRole(member))
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(memberRole(member) == "群主" ? OCTheme.goldText : OCTheme.primary)
+        // Android `GroupInfoScreen.MembersCard.onMemberClick`：push UserProfile(userId, groupId)。
+        NavigationLink {
+            UserProfileView(userId: member.user.id, groupId: groupId)
+        } label: {
+            HStack(spacing: 10) {
+                OCAvatar(
+                    url: member.user.avatar,
+                    size: 36,
+                    corner: 10,
+                    name: member.displayName
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(member.displayName)
+                        .font(.system(size: 14))
+                        .foregroundColor(OCTheme.text)
+                        .lineLimit(1)
+                    if !memberRole(member).isEmpty {
+                        Text(memberRole(member))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(memberRole(member) == "群主" ? OCTheme.goldText : OCTheme.primary)
+                    }
+                }
+                Spacer(minLength: 0)
+                if member.isMuted {
+                    Image(systemName: "bell.slash.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.tertiaryText)
                 }
             }
-            Spacer(minLength: 0)
-            if member.isMuted {
-                Image(systemName: "bell.slash.fill")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.tertiaryText)
-            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 
     private func memberRole(_ member: GroupMember) -> String {

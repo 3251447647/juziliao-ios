@@ -50,12 +50,15 @@ struct GroupMemberSettingsView: View {
     }
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("群成员设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .task { await load() }
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "群成员设置", onBack: { dismiss() })
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
             .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
                 let changed = GroupEvents.groupId(from: note)
                 guard changed == 0 || changed == groupId else { return }

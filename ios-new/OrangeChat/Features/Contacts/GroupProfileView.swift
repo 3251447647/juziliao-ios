@@ -19,6 +19,9 @@ struct GroupProfileView: View {
     @State private var showLeaveConfirm = false
     @State private var showDisbandConfirm = false
     @State private var supportConnecting = false
+    @State private var menuOpen = false
+    @State private var showShare = false
+    @State private var showReport = false
 
     private var meId: Int { app.me?.id ?? 0 }
     private var group: Group { detail?.group ?? Group() }
@@ -33,72 +36,86 @@ struct GroupProfileView: View {
         app.conversations.first { $0.isGroup && $0.groupId == groupId }
     }
 
-    private var shareText: String {
-        let number = (group.groupNo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return "群聊「\(group.displayName)」\(number.isEmpty ? "" : "（群号 \(number)）")，来橘子聊一起聊吧"
-    }
+    // MARK: 业务
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("群资料")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if detail != nil && !banned {
-                        Menu {
-                            ShareLink(item: shareText) {
-                                Label("分享群聊", systemImage: "square.and.arrow.up")
-                            }
-                        } label: {
-                            Image(systemName: "ellipsis")
-                        }
-                    }
-                }
+        VStack(spacing: 0) {
+            // Android `PageScaffold(actions = ...)`：右上角 MoreVert → DropdownMenu「分享群聊」「举报」
+            OCAppTopBar(title: "群资料", onBack: { dismiss() }) {
+                OCTopMenu(iconColor: OCTheme.text, enabled: detail != nil && !banned, isOpen: $menuOpen)
             }
-            .task { await load() }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
-                let changed = GroupEvents.groupId(from: note)
-                guard changed == 0 || changed == groupId else { return }
-                Task { await load(force: true) }
+
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .overlay {
+            if menuOpen {
+                OCTopMenuOverlay(isOpen: $menuOpen, items: menuItems, topPadding: 52, trailingPadding: 8)
             }
-            .navigationDestination(isPresented: $showChat) {
-                if let conversation = chatConversation {
-                    ConversationEntryView(conversation: conversation)
-                }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
+            let changed = GroupEvents.groupId(from: note)
+            guard changed == 0 || changed == groupId else { return }
+            Task { await load(force: true) }
+        }
+        .navigationDestination(isPresented: $showChat) {
+            if let conversation = chatConversation {
+                ConversationEntryView(conversation: conversation)
             }
-            .navigationDestination(isPresented: $memberRoute) {
-                MemberManageView(groupId: groupId)
+        }
+        .navigationDestination(isPresented: $memberRoute) {
+            MemberManageView(groupId: groupId)
+        }
+        .overlay {
+            if showShare, let detail {
+                ShareGroupSheet(groupId: groupId, detail: detail)
             }
-            .overlay {
-                if showLeaveConfirm {
-                    OCConfirmOverlay(
-                        title: "退出群聊",
-                        message: "退出后将不再接收该群消息，聊天记录仍保留在本机。",
-                        confirmText: "退出",
-                        danger: true,
-                        onConfirm: {
-                            showLeaveConfirm = false
-                            leaveGroup()
-                        },
-                        onDismiss: { showLeaveConfirm = false }
-                    )
-                }
-                if showDisbandConfirm {
-                    OCConfirmOverlay(
-                        title: "解散群聊",
-                        message: "解散后群聊将被删除，所有成员将被移出，且无法恢复。",
-                        confirmText: "解散",
-                        danger: true,
-                        onConfirm: {
-                            showDisbandConfirm = false
-                            disbandGroup()
-                        },
-                        onDismiss: { showDisbandConfirm = false }
-                    )
-                }
+            if showReport {
+                ReportGroupSheet(groupId: groupId)
             }
+            if showLeaveConfirm {
+                OCConfirmOverlay(
+                    title: "退出群聊",
+                    message: "退出后将不再接收该群消息，聊天记录仍保留在本机。",
+                    confirmText: "退出",
+                    danger: true,
+                    onConfirm: {
+                        showLeaveConfirm = false
+                        leaveGroup()
+                    },
+                    onDismiss: { showLeaveConfirm = false }
+                )
+            }
+            if showDisbandConfirm {
+                OCConfirmOverlay(
+                    title: "解散群聊",
+                    message: "解散后群聊将被删除，所有成员将被移出，且无法恢复。",
+                    confirmText: "解散",
+                    danger: true,
+                    onConfirm: {
+                        showDisbandConfirm = false
+                        disbandGroup()
+                    },
+                    onDismiss: { showDisbandConfirm = false }
+                )
+            }
+        }
+    }
+
+    /// Android `GroupProfileScreen` 的 DropdownMenu 两项：分享群聊（橙）、举报（红）。
+    private var menuItems: [OCTopMenuItem] {
+        [
+            OCTopMenuItem(title: "分享群聊", symbol: "square.and.arrow.up", tint: OCTheme.orange) {
+                showShare = true
+            },
+            OCTopMenuItem(title: "举报", symbol: "exclamationmark.triangle", tint: OCTheme.danger) {
+                showReport = true
+            }
+        ]
     }
 
     @ViewBuilder
@@ -330,7 +347,9 @@ struct GroupProfileView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 9) {
-            ShareLink(item: shareText) {
+            Button {
+                showShare = true
+            } label: {
                 bottomButton(title: "分享群聊", icon: "square.and.arrow.up", filled: false)
             }
             .buttonStyle(.plain)

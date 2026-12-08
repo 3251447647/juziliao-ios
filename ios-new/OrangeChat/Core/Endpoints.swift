@@ -193,6 +193,8 @@ enum Endpoints {
         static func userMoments(_ id: Int) -> String { "/users/\(id)/moments" }
         static func userShare(_ id: Int) -> String { "/users/\(id)/share" }
         static func userReport(_ id: Int) -> String { "/users/\(id)/report" }
+        static func groupShare(_ id: Int) -> String { "/groups/\(id)/share" }
+        static func groupReport(_ id: Int) -> String { "/groups/\(id)/report" }
     }
 
     // MARK: - 内部

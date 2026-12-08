@@ -63,6 +63,12 @@ enum ChatMedia {
     static func isSticker(_ message: Message) -> Bool {
         message.type == "image" && MediaContent.isSticker(from: message.content)
     }
+
+    /// Android `VideoUtil.formatDuration`：秒数格式化成 mm:ss。
+    static func durationText(_ seconds: Int) -> String {
+        let total = max(0, seconds)
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
 }
 
 // MARK: - 消息行
@@ -85,11 +91,14 @@ struct ChatMessageRow: View {
     let isPlayingVoice: Bool
     let readLabel: String?
     let onImageTap: (URL) -> Void
+    let onVideoTap: (URL) -> Void
     let onCardTap: () -> Void
     let onVoiceTap: () -> Void
     let onLongPress: () -> Void
     let onSelectToggle: () -> Void
     let onReplyTap: (Int) -> Void
+    /// Android `MessageItem.onAvatarClick`：点非本人头像 push UserProfile(userId, groupId)。
+    var onAvatarTap: (() -> Void)? = nil
 
     @State private var suppressTap = false
 
@@ -180,6 +189,12 @@ struct ChatMessageRow: View {
             vipLevel: 0,
             pretty: false
         )
+        .contentShape(Circle())
+        .onTapGesture {
+            if !selecting, !isMine {
+                onAvatarTap?()
+            }
+        }
     }
 
     /// 气泡列：群聊昵称在上（下 2），气泡后紧跟已读标签（上 3、右 4，10sp），与 Android `MessageItem` 一致。
@@ -246,8 +261,8 @@ struct ChatMessageRow: View {
             imageBlock
         } else if message.type == "voice" {
             voiceBubble
-        } else if message.type == "video" {
-            genericBubble(text: "[视频]")
+        } else if message.isVideo {
+            videoBlock
         } else {
             textBubble
         }
@@ -346,6 +361,57 @@ struct ChatMessageRow: View {
                 .lineSpacing(OCLineHeight.bodyLarge)
                 .foregroundColor(isMine ? OCTheme.bubbleTextMine : OCTheme.text)
         })
+    }
+
+    // MARK: 视频气泡
+
+    /// Android `VideoBubble`：深色底 + 居中播放圆钮 + 右下角时长（mm:ss），点按全屏播放。
+    private var videoBlock: some View {
+        let size = ChatMedia.bubbleSize(for: message)
+        let url = ChatMedia.imageURL(for: message)
+        return VStack(alignment: .leading, spacing: 5) {
+            if let reply = message.replyTo {
+                replyQuote(reply)
+            }
+            Button {
+                if let url, !suppressTap {
+                    onVideoTap(url)
+                }
+                suppressTap = false
+            } label: {
+                ZStack {
+                    Color(hex: 0x17171C)
+                    Image(systemName: "video.fill")
+                        .font(.system(size: 26, weight: .regular))
+                        .foregroundColor(.white.opacity(0.20))
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: 0x8A000000))
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(.white)
+                            .offset(x: 1)
+                    }
+                    .frame(width: 52, height: 52)
+                    if let seconds = message.duration, seconds > 0 {
+                        Text(ChatMedia.durationText(seconds))
+                            .font(.system(size: 10))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(hex: 0x66000000))
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .padding(8)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    }
+                }
+                .frame(width: size.width, height: size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("播放视频")
+        }
     }
 
     private func handleImageTap(_ url: URL) {

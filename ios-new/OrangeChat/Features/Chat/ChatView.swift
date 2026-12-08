@@ -63,17 +63,26 @@ struct ChatView: View {
     @State private var reportReason = ""
 
     @State private var modal: ChatModal?
+    @State private var showAvatarProfile = false
+    @State private var avatarProfileTarget: ChatAvatarProfile?
     @State private var showPinnedList = false
     @State private var callPayload: CallPayload?
+    @State private var groupCall: ChatGroupCall?
     @State private var callTitle: String = ""
     @State private var callMode: String = "video"
     @State private var calling = false
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var uploadingImages = false
+    @State private var uploadingVideos = false
     @State private var sendingVoice = false
     @State private var emojiTab: Int = 0
     @State private var stickers: [Sticker] = []
     @State private var stickersLoading = false
+    @State private var showCamera = false
+    @State private var moneySheet: MoneyComposerKind?
+    @State private var previewVideo: ChatImageTarget?
+    @State private var groupMembers: [MoneyReceiver] = []
+    @State private var isAtBottom = true
 
     private var meId: Int { app.me?.id ?? 0 }
     private var conversation: Conversation? { app.conversation(id: conversationId) }
@@ -155,12 +164,26 @@ struct ChatView: View {
                 }
             )
         }
+        .fullScreenCover(item: $groupCall) { entry in
+            WebCallView(
+                sfu: entry.sfu,
+                title: entry.title,
+                mode: "audio",
+                onEnded: {
+                    Task {
+                        if let groupId = conversation?.groupId, groupId > 0 {
+                            try? await CallService.endGroupCall(groupId: groupId)
+                        }
+                    }
+                }
+            )
+        }
         .task { await handleAppear() }
         .onChange(of: app.latestMessage?.id) { _ in handleRealtime() }
         .onChange(of: pickedItems) { items in
             guard !items.isEmpty else { return }
             pickedItems = []
-            Task { await sendImages(items) }
+            Task { await sendPickedMedia(items) }
         }
         .onChange(of: recorder.reachedLimit) { reached in
             if reached {
@@ -198,8 +221,40 @@ struct ChatView: View {
         .fullScreenCover(item: $previewImage) { target in
             ChatImageViewer(url: target.url)
         }
+        .fullScreenCover(item: $previewVideo) { target in
+            VideoPlayerView(url: target.url.absoluteString, title: "视频")
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            ChatCameraPicker(
+                onImage: { image in
+                    Task { await sendCameraImage(image) }
+                }
+            )
+            .ignoresSafeArea()
+        }
+        .sheet(item: $moneySheet) { kind in
+            ChatMoneySheet(
+                kind: kind,
+                conversationId: conversationId,
+                isGroup: isGroup,
+                peerId: conversation?.peerId ?? 0,
+                peerName: conversation?.displayTitle ?? "",
+                myUserId: meId,
+                coins: app.me?.coinBalance ?? 0,
+                hasPaymentPassword: app.me?.hasPaymentPasswordSet ?? false,
+                receivers: moneyReceivers,
+                onSent: { message in
+                    mergeMessage(message)
+                }
+            )
+        }
         .sheet(item: $modal) { item in
             modalContent(item)
+        }
+        .navigationDestination(isPresented: $showAvatarProfile) {
+            if let target = avatarProfileTarget {
+                UserProfileView(userId: target.id, groupId: target.groupId)
+            }
         }
         .sheet(isPresented: $showPinnedList) {
             pinnedListSheet
@@ -243,11 +298,46 @@ struct ChatView: View {
             if recorder.isRecording {
                 recorder.cancel()
             }
+            ChatDraftStore.save(draft, conversationId: conversationId)
+        }
+        .onChange(of: draft) { value in
+            ChatDraftStore.save(value, conversationId: conversationId)
         }
         .toolbar(.hidden, for: .tabBar)
     }
 
     // MARK: 工具栏
+
+    private func startGroupCall() {
+        guard let groupId = conversation?.groupId, groupId > 0 else {
+            app.showToast("群信息加载中，请稍后")
+            return
+        }
+        guard !calling else { return }
+        calling = true
+        Task {
+            defer { calling = false }
+            do {
+                let payload = try await CallService.startGroupSession(
+                    groupId: groupId,
+                    kind: "call",
+                    title: conversation?.displayTitle ?? "群通话"
+                )
+                guard let sfu = payload.sfu, sfu.enabled else {
+                    app.showToast("通话服务暂不可用")
+                    try? await CallService.endGroupCall(groupId: groupId)
+                    return
+                }
+                groupCall = ChatGroupCall(
+                    id: payload.meeting.id,
+                    sfu: sfu,
+                    title: conversation?.displayTitle ?? "群通话"
+                )
+            } catch {
+                app.showToast((error as? APIClientError)?.message ?? "发起群通话失败")
+            }
+        }
+    }
 
     private func startCall(peerId: Int, video: Bool) {
         guard !calling else { return }
@@ -466,9 +556,18 @@ struct ChatView: View {
                         rowView(row)
                             .id(row.id)
                     }
+                    // iOS 16/17 无 onScrollGeometryChange：用底部哨兵判断是否停留在底部；
+                    // iOS 18+ 由 ChatBottomDetector 精确判断，这里不再重复。
+                    if #unavailable(iOS 18.0) {
+                        Color.clear
+                            .frame(height: 1)
+                            .onAppear { isAtBottom = true }
+                            .onDisappear { isAtBottom = false }
+                    }
                 }
                 .padding(.vertical, 8)
             }
+            .modifier(ChatBottomDetector(isAtBottom: $isAtBottom))
             .onChange(of: scrollTarget) { target in
                 guard let target else { return }
                 scrollTo(target, proxy: proxy)
@@ -508,6 +607,9 @@ struct ChatView: View {
                     onImageTap: { url in
                         previewImage = ChatImageTarget(id: url.absoluteString, url: url)
                     },
+                    onVideoTap: { url in
+                        previewVideo = ChatImageTarget(id: url.absoluteString, url: url)
+                    },
                     onCardTap: {
                         if let card = row.card {
                             modal = .card(ChatCardTarget(id: message.id, card: card))
@@ -524,6 +626,14 @@ struct ChatView: View {
                     },
                     onReplyTap: { id in
                         revealMessage(id: id)
+                    },
+                    onAvatarTap: {
+                        guard let senderId = message.senderId, senderId > 0 else { return }
+                        avatarProfileTarget = ChatAvatarProfile(
+                            id: senderId,
+                            groupId: isGroup ? conversation?.groupId : nil
+                        )
+                        showAvatarProfile = true
                     }
                 )
             }
@@ -570,7 +680,7 @@ struct ChatView: View {
             if let replyTarget {
                 replyStrip(replyTarget)
             }
-            if uploadingImages || sendingVoice {
+            if uploadingImages || uploadingVideos || sendingVoice {
                 mediaSendingLine
             }
             HStack(alignment: .bottom, spacing: 0) {
@@ -649,7 +759,7 @@ struct ChatView: View {
             isPresented: $showPhotoPicker,
             selection: $pickedItems,
             maxSelectionCount: 9,
-            matching: .images
+            matching: .any(of: [.images, .videos])
         )
     }
 
@@ -692,7 +802,7 @@ struct ChatView: View {
         HStack(spacing: 6) {
             ProgressView()
                 .scaleEffect(0.7)
-            Text(uploadingImages ? "图片上传中…" : "语音发送中…")
+            Text(uploadingImages ? "图片上传中…" : (uploadingVideos ? "视频上传中…" : "语音发送中…"))
                 .font(OCFont.bodySmall)
                 .foregroundColor(OCTheme.secondaryText)
             Spacer(minLength: 0)
@@ -958,17 +1068,22 @@ struct ChatView: View {
             }),
             ("camera", "拍摄", {
                 inputPanel = .none
-                app.showToast("拍照功能暂未开放")
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    showCamera = true
+                } else {
+                    app.showToast("当前设备没有可用摄像头，已打开相册")
+                    showPhotoPicker = true
+                }
             })
         ]
         if isGroup {
             items.append(("phone.fill", "群通话", {
                 inputPanel = .none
-                app.showToast("群通话请在群资料页发起")
+                startGroupCall()
             }))
             items.append(("person.3.fill", "群会议", {
                 inputPanel = .none
-                app.showToast("群会议请在群资料页发起")
+                app.showToast("群会议暂未开放")
             }))
         } else if let peerId = conversation?.peerId, peerId > 0 {
             items.append(("phone.fill", "语音通话", {
@@ -982,19 +1097,60 @@ struct ChatView: View {
         }
         items.append(("gift.fill", "红包", {
             inputPanel = .none
-            app.showToast("红包功能暂未开放")
+            openMoneySheet(.redPacket)
         }))
         if !isGroup {
             items.append(("arrow.left.arrow.right", "转账", {
                 inputPanel = .none
-                app.showToast("转账功能暂未开放")
+                openMoneySheet(.transfer)
             }))
         }
         items.append(("gift", "礼物", {
             inputPanel = .none
-            app.showToast("礼物功能暂未开放")
+            openMoneySheet(.gift)
         }))
         return items
+    }
+
+    /// 群聊红包/礼物需要选接收人：优先用已加载的群成员，缺省拉一次成员接口。
+    private var moneyReceivers: [MoneyReceiver] {
+        if isGroup { return groupMembers }
+        guard let conversation, (conversation.peerId ?? 0) > 0 else { return [] }
+        return [MoneyReceiver(
+            id: conversation.peerId ?? 0,
+            name: conversation.displayTitle,
+            avatar: conversation.avatar
+        )]
+    }
+
+    private func openMoneySheet(_ kind: MoneyComposerKind) {
+        if isGroup && (conversation?.isBanned == true) {
+            app.showToast("该群已被封禁，暂不能发送消息")
+            return
+        }
+        moneySheet = kind
+        if isGroup && groupMembers.isEmpty {
+            Task { await loadMoneyMembers() }
+        }
+    }
+
+    private func loadMoneyMembers() async {
+        guard let groupId = conversation?.groupId, groupId > 0 else { return }
+        do {
+            let response: GroupMembersResponse = try await APIClient.shared.get(
+                GroupAPI.members(groupId)
+            )
+            groupMembers = response.members.map { member in
+                let name = member.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                return MoneyReceiver(
+                    id: member.user.id,
+                    name: name.isEmpty ? "群成员" : name,
+                    avatar: member.user.avatar
+                )
+            }
+        } catch {
+            app.showToast(OCPageError.text(of: error))
+        }
     }
 
     private var selectionBar: some View {
@@ -1048,6 +1204,10 @@ struct ChatView: View {
     private func handleAppear() async {
         guard !didLoad else { return }
         didLoad = true
+        if draft.isEmpty {
+            let stored = ChatDraftStore.load(conversationId: conversationId)
+            if !stored.isEmpty { draft = stored }
+        }
         await reload()
     }
 
@@ -1110,7 +1270,7 @@ struct ChatView: View {
 
     // MARK: 消息合并
 
-    /// 统一入口：同一 id 就地替换、新 id 追加并按 id 排序；不重复上报已读。
+    /// Android：新消息到达时若用户停留在底部则自动吸底；发自己的消息总是吸底。
     private func mergeMessage(_ message: Message) {
         guard message.id > 0 else { return }
         let isNew = !messages.contains { $0.id == message.id }
@@ -1121,8 +1281,11 @@ struct ChatView: View {
         }
         messages.sort { $0.id < $1.id }
         rebuildRows()
-        scrollTarget = rows.last?.id
-        if isNew && !isGroup && (message.senderId ?? 0) != meId {
+        let mine = (message.senderId ?? 0) == meId
+        if isAtBottom || mine {
+            scrollTarget = rows.last?.id
+        }
+        if isNew && !isGroup && !mine {
             let id = message.id
             Task { await app.markConversationReadRemote(conversationId, lastMessageId: Int64(id)) }
         }
@@ -1192,6 +1355,7 @@ struct ChatView: View {
                 )
                 replyTarget = nil
                 lastSentFailed = false
+                ChatDraftStore.remove(conversationId: conversationId)
             } catch let error as APIClientError {
                 draft = text
                 lastSentFailed = true
@@ -1205,7 +1369,24 @@ struct ChatView: View {
         }
     }
 
-    // MARK: 发送图片
+    // MARK: 发送图片 / 视频
+
+    /// 相册多选：按 UTType 分发图片与视频到各自通道（对齐 Android `imagePicker`）。
+    private func sendPickedMedia(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty else { return }
+        if conversation?.isBanned == true {
+            app.showToast("该群已被封禁，暂不能发送消息")
+            return
+        }
+        var images: [PhotosPickerItem] = []
+        var videos: [PhotosPickerItem] = []
+        for item in items {
+            let isVideo = item.supportedContentTypes.contains { $0.conforms(to: .movie) || $0.conforms(to: .video) }
+            if isVideo { videos.append(item) } else { images.append(item) }
+        }
+        if !images.isEmpty { await sendImages(images) }
+        if !videos.isEmpty { await sendVideos(videos) }
+    }
 
     private func sendImages(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty, !uploadingImages else { return }
@@ -1255,6 +1436,97 @@ struct ChatView: View {
         }
         if let firstError, sent < items.count {
             app.showToast(firstError)
+        }
+    }
+
+    /// 相册视频：先拷到临时目录读时长/宽高，再上传发 type=video。
+    private func sendVideos(_ items: [PhotosPickerItem]) async {
+        guard !items.isEmpty, !uploadingVideos else { return }
+        if conversation?.isBanned == true {
+            app.showToast("该群已被封禁，暂不能发送消息")
+            return
+        }
+        uploadingVideos = true
+        var sent = 0
+        var firstError: String?
+        for item in items {
+            var tempURL: URL?
+            do {
+                guard let movie = try await item.loadTransferable(type: MovieFile.self) else {
+                    throw APIClientError.upload("视频读取失败")
+                }
+                tempURL = movie.url
+                let info = await ChatVideoMeta.read(fileURL: movie.url)
+                let uploadURL = try await APIClient.shared.uploadVideo(url: movie.url)
+                var object: [String: Any] = ["url": uploadURL]
+                if let info {
+                    if info.width > 0, info.height > 0 {
+                        object["width"] = info.width
+                        object["height"] = info.height
+                    }
+                }
+                let content = MediaContent.jsonString(object)
+                _ = try await app.sendMessage(
+                    conversationId: conversationId,
+                    type: "video",
+                    content: content,
+                    mediaUrl: uploadURL,
+                    duration: info?.duration ?? 0
+                )
+                sent += 1
+            } catch {
+                if firstError == nil {
+                    firstError = OCPageError.text(of: error)
+                }
+            }
+            if let tempURL {
+                try? FileManager.default.removeItem(at: tempURL.deletingLastPathComponent())
+            }
+        }
+        uploadingVideos = false
+        if sent > 0 {
+            app.showToast("已发送 \(sent) 个视频")
+        }
+        if let firstError, sent < items.count {
+            app.showToast(firstError)
+        }
+    }
+
+    /// 拍照后直接发送：与相册图片同一条 image 通道。
+    private func sendCameraImage(_ image: UIImage) async {
+        guard !uploadingImages else { return }
+        if conversation?.isBanned == true {
+            app.showToast("该群已被封禁，暂不能发送消息")
+            return
+        }
+        guard let jpeg = ImageTool.jpegData(image) else {
+            app.showToast("图片处理失败")
+            return
+        }
+        uploadingImages = true
+        defer { uploadingImages = false }
+        do {
+            let url = try await APIClient.shared.uploadImage(
+                data: jpeg,
+                fileName: "camera-\(UUID().uuidString).jpg"
+            )
+            let size = ImageTool.pixelSize(image)
+            var object: [String: Any] = ["url": url]
+            let width = Int(size.width.rounded())
+            let height = Int(size.height.rounded())
+            if width > 0, height > 0 {
+                object["width"] = width
+                object["height"] = height
+            }
+            _ = try await app.sendMessage(
+                conversationId: conversationId,
+                type: "image",
+                content: MediaContent.jsonString(object),
+                mediaUrl: url
+            )
+            app.showToast("已发送")
+        } catch {
+            app.showToast(OCPageError.text(of: error))
         }
     }
 
@@ -1659,7 +1931,10 @@ struct ChatView: View {
                 excludingConversationId: conversationId
             )
         case .card(let target):
-            ChatCardDetailSheet(card: target.card)
+            ChatCardDetailSheet(
+                card: target.card,
+                myUserId: meId
+            )
         }
     }
 
@@ -1727,7 +2002,9 @@ struct ChatView: View {
     private func scrollTo(_ target: String, proxy: ScrollViewProxy) {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 30_000_000)
-            proxy.scrollTo(target, anchor: .bottom)
+            withAnimation(.easeOut(duration: 0.22)) {
+                proxy.scrollTo(target, anchor: .bottom)
+            }
         }
     }
 }
@@ -1840,12 +2117,41 @@ private struct ChatSystemLine: View {
 
 // MARK: - 弹层路由
 
+private struct ChatGroupCall: Identifiable {
+    let id: Int
+    let sfu: SfuJoin
+    let title: String
+}
+
 private enum ChatInputPanel: Equatable {
     case none
     case emoji
     case plus
 
     var isOpen: Bool { self != .none }
+}
+
+/// 到底检测：iOS 18+ 用 onScrollGeometryChange 精确跟踪滚动位置；
+/// iOS 16/17 退回底部哨兵视图的可见性（不依赖 GeometryReader + PreferenceKey）。
+private struct ChatBottomDetector: ViewModifier {
+    @Binding var isAtBottom: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: Bool.self) { geometry in
+                // contentOffset 从 -contentInsets.top 起算：可见窗口底部到内容底部的距离。
+                let bottomGap = geometry.contentSize.height
+                    - (geometry.contentOffset.y + geometry.containerSize.height)
+                    + geometry.contentInsets.bottom
+                return bottomGap <= 36
+            } action: { _, newValue in
+                isAtBottom = newValue
+            }
+        } else {
+            content
+        }
+    }
 }
 
 /// Android 表情面板常用表情子集（面板布局与 8 列网格一致）。
@@ -1895,4 +2201,10 @@ private enum DeleteRequest: Identifiable {
             return "selected-" + ids.sorted().map { String($0) }.joined(separator: "-")
         }
     }
+}
+
+/// 聊天页点头像跳转的目标：群聊带 groupId（对齐 Android `Route.UserProfile(userId, groupId)`）。
+struct ChatAvatarProfile: Identifiable {
+    let id: Int
+    var groupId: Int?
 }

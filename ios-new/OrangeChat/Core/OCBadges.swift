@@ -25,51 +25,79 @@ struct OCVipBadge: View {
     }
 }
 
-/// 靓号胶囊：Android `CompactPrettyBadge`。
+/// 靓号胶囊：严格对齐 Android `CompactPrettyBadge` + `BadgeCapsule`。
 /// 高 18、圆角 50、底色 PrettySoft、0.8dp 描边 PrettyLight@62%、左右内边距 6。
 /// 「靓」原图 14dp；号码 9.5sp ExtraBold，最长 72dp。
+/// 仿 Android `Box.wrapContentSize()` 的固有尺寸：最外层用固定尺寸乘法表约束，
+/// 不被父级 HStack 拉伸或压缩，保证与 Android 完全一致的宽度。
 struct OCCompactPrettyBadge: View {
     let number: String
     var showNumber: Bool = true
+
+    private let capsuleHeight: CGFloat = 18
+    private let horizontalPadding: CGFloat = 6
+    private let iconSize: CGFloat = 14
+    private let iconGap: CGFloat = 3
+    private let numberMaxWidth: CGFloat = 72
 
     private var trimmed: String {
         number.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// 名称行徽章区限宽需要预估宽度：左右内边距 12 + 靓号图标 14 + 间距 3 + 号码（封顶 72）。
+    static func contentWidth(_ number: String) -> CGFloat {
+        let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
+        let numberWidth = min(72, CGFloat(trimmed.count) * 8)
+        return 6 + 14 + 3 + numberWidth + 6
+    }
+
+    private var showsIcon: Bool { showNumber }
+    private var showsNumber: Bool { showNumber && !trimmed.isEmpty }
+
     var body: some View {
-        HStack(spacing: 3) {
-            if showNumber {
+        HStack(spacing: 0) {
+            if showsIcon {
                 Image("BadgePretty")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 14, height: 14)
-                if !trimmed.isEmpty {
-                    Text(trimmed)
-                        .font(OCFont.badgeCapsule)
-                        .foregroundColor(OCTheme.pretty)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: 72, alignment: .leading)
+                    .frame(width: iconSize, height: iconSize)
+                if showsNumber {
+                    Color.clear.frame(width: iconGap, height: 1)
                 }
-            } else {
+            }
+            if showsNumber {
+                Text(trimmed)
+                    .font(OCFont.badgeCapsule)
+                    .foregroundColor(OCTheme.pretty)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(maxWidth: numberMaxWidth, alignment: .leading)
+            }
+            if !showsIcon {
                 Text("靓")
                     .font(OCFont.badgeCapsule)
                     .foregroundColor(OCTheme.pretty)
                     .lineLimit(1)
+                    .fixedSize()
             }
         }
-        .padding(.horizontal, 6)
-        .frame(height: 18)
+        .padding(.horizontal, horizontalPadding)
+        .frame(height: capsuleHeight)
         .background(OCTheme.prettySoft)
         .clipShape(Capsule())
         .overlay(
             Capsule().stroke(OCTheme.prettyLight.opacity(0.62), lineWidth: 0.8)
         )
+        .fixedSize(horizontal: true, vertical: true)
     }
 }
 
 /// 群靓号胶囊：Android `GroupPrettyBadge`，只显示「群靓」。
 struct OCGroupPrettyBadge: View {
+    /// 名称行徽章区限宽需要预估宽度：左右内边距 12 + 「群靓」9.5 Heavy ≈ 19。
+    static let contentWidth: CGFloat = 32
+
     var body: some View {
         Text("群靓")
             .font(OCFont.badgeCapsule)

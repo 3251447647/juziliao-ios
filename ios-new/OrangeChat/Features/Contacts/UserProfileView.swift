@@ -1,13 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// 用户资料页：封面 + 头像卡 → 更多信息 → 动态 → 操作卡 → 22 底部留白。
-/// 结构对齐 Android `UserProfileScreen`：封面区 236 高（封面 200 + 92 高头像卡叠在下沿，
-/// 水平 16、圆角 22、0.8 描边），资料卡与动态卡左右 14/22 的间距另见下；操作按钮在最后。
+/// 用户资料页：封面（左上返回 / 右上「更多」+ 群成员设置）→ 头像昵称卡 → 更多信息 → 动态 → 操作卡。
+/// 结构与 `UserProfileScreen.kt` 逐段对应：封面 200 叠 236 高头像卡（左右 16、圆角 22、0.8 描边），
+/// 三段顶部无额外留白（Android 用 Spacer(12) 分隔，这里用 LazyVStack(spacing: 12)）。
+/// 「群成员设置」入口只在从群里点进头像时出现（groupId != nil），与 Android `ProfileCover.onSettings` 一致。
 struct UserProfileView: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
     let userId: Int
+    /// 从群聊 / 成员管理 / 群成员设置进来时带上 groupId，右上角多一个齿轮入口。
+    var groupId: Int? = nil
 
     @State private var user: User?
     @State private var isFriend = false
@@ -29,15 +32,24 @@ struct UserProfileView: View {
     @State private var showUnblockConfirm = false
     @State private var showShareCard = false
     @State private var showReport = false
+    @State private var showQuestionDialog = false
+    @State private var menuOpen = false
     @State private var moments: [Moment] = []
     @State private var momentsLoading = false
     @State private var momentsError: String?
     @State private var showAllMoments = false
     @State private var chatRoute = false
     @State private var chatConversationId: Int?
+    @State private var memberSettingsRoute = false
 
     private var meId: Int { app.me?.id ?? 0 }
     private var isSelf: Bool { userId > 0 && userId == meId }
+
+    /// Android `ProfileCover.onSettings` 只在 groupId 非空时下发；自己是自己时也不显示。
+    private var memberSettingsGroupId: Int? {
+        guard let groupId, groupId > 0, !isSelf else { return nil }
+        return groupId
+    }
 
     var body: some View {
         ScrollView {
@@ -49,6 +61,7 @@ struct UserProfileView: View {
                     OCErrorView(message: errorText, retry: { Task { await load() } })
                         .padding(.top, 50)
                 } else if let user {
+                    // Android 顺序：ProfileHero → 12 → ProfileInfoCard → 12 → ProfileMomentsCard → 12 → ProfileActionCard → 22
                     profileHero(user)
                     contactCard(user)
                     momentsCard
@@ -56,19 +69,31 @@ struct UserProfileView: View {
                     Color.clear.frame(height: 22)
                 }
             }
-            .padding(.top, 0)
         }
         .background(OCTheme.background)
-        .navigationTitle("详细资料")
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
+        .overlay {
+            if menuOpen {
+                OCTopMenuOverlay(
+                    isOpen: $menuOpen,
+                    items: profileMenuItems,
+                    topPadding: 52,
+                    trailingPadding: 10
+                )
+            }
+        }
         .task { await load() }
         .navigationDestination(isPresented: $showAllMoments) {
             UserMomentsView(userId: userId, name: user?.displayName ?? "", avatar: user?.avatar)
         }
         .navigationDestination(isPresented: $chatRoute) {
             chatDestination
+        }
+        .navigationDestination(isPresented: $memberSettingsRoute) {
+            if let memberSettingsGroupId {
+                GroupMemberSettingsView(groupId: memberSettingsGroupId, userId: userId)
+            }
         }
         .sheet(isPresented: $showApplySheet) {
             applySheet
@@ -79,26 +104,58 @@ struct UserProfileView: View {
         .sheet(isPresented: $showShareCard) {
             ShareFriendCardSheet(userId: userId, name: user?.displayName ?? "")
         }
-        .confirmationDialog("删除好友", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
-            Button("删除", role: .destructive) { deleteFriend() }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("删除后将解除好友关系并清空本机聊天记录。")
-        }
-        .confirmationDialog("加入黑名单", isPresented: $showBlockConfirm, titleVisibility: .visible) {
-            Button("拉黑", role: .destructive) { setBlocked(true) }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("拉黑后将解除好友关系，对方无法再给你发消息。")
-        }
-        .confirmationDialog("解除黑名单", isPresented: $showUnblockConfirm, titleVisibility: .visible) {
-            Button("解除") { setBlocked(false) }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("解除后你们仍不是好友，需要重新添加好友才能聊天。")
-        }
         .sheet(isPresented: $showReport) {
             ReportUserSheet(userId: userId)
+        }
+        .overlay {
+            if showQuestionDialog, let user {
+                FriendQuestionOverlay(
+                    question: friendQuestion.isEmpty ? "对方设置了好友验证问题" : friendQuestion,
+                    onDismiss: { showQuestionDialog = false },
+                    onConfirm: { answer in
+                        showQuestionDialog = false
+                        sendApply(answer: answer)
+                    }
+                )
+            }
+            if showDeleteConfirm {
+                OCConfirmOverlay(
+                    title: "删除好友",
+                    message: "删除后将解除好友关系并清空本机聊天记录。",
+                    confirmText: "删除",
+                    danger: true,
+                    onConfirm: {
+                        showDeleteConfirm = false
+                        deleteFriend()
+                    },
+                    onDismiss: { showDeleteConfirm = false }
+                )
+            }
+            if showBlockConfirm {
+                OCConfirmOverlay(
+                    title: "加入黑名单",
+                    message: "拉黑后将解除好友关系，对方无法再给你发消息。",
+                    confirmText: "拉黑",
+                    danger: true,
+                    onConfirm: {
+                        showBlockConfirm = false
+                        setBlocked(true)
+                    },
+                    onDismiss: { showBlockConfirm = false }
+                )
+            }
+            if showUnblockConfirm {
+                OCConfirmOverlay(
+                    title: "解除黑名单",
+                    message: "解除后你们仍不是好友，需要重新添加好友才能聊天。",
+                    confirmText: "解除",
+                    onConfirm: {
+                        showUnblockConfirm = false
+                        setBlocked(false)
+                    },
+                    onDismiss: { showUnblockConfirm = false }
+                )
+            }
         }
     }
 
@@ -133,7 +190,7 @@ struct UserProfileView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 5) {
                         Text(user.displayName)
-                            .font(.system(size: 21, weight: .bold))
+                            .font(OCFont.bold(21))
                             .ocNameStyle(vipLevel: user.effectiveVipLevel, pretty: user.isPretty)
                             .lineLimit(1)
                         if user.effectiveVipLevel > 0 {
@@ -142,20 +199,21 @@ struct UserProfileView: View {
                         if user.isPretty && !user.orangeNumber.isEmpty {
                             OCCompactPrettyBadge(number: user.orangeNumber)
                         }
+                        Spacer(minLength: 0)
                     }
                     HStack(spacing: 6) {
                         if user.online == true {
                             onlineTag
                         }
                         Text(summary(user))
-                            .font(.system(size: 11.5))
+                            .font(OCFont.regular(11.5))
                             .foregroundColor(OCTheme.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
                     .padding(.top, 6)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
@@ -170,7 +228,8 @@ struct UserProfileView: View {
         .frame(height: 236, alignment: .bottom)
     }
 
-    /// Android `ProfileCover`：200 高三段暖橙渐变 + 三处圆形光斑，左上返回、右上「更多」与群成员设置、居中标题。
+    /// Android `ProfileCover`：200 高三段暖橙渐变 + 三处圆形光斑；
+    /// 左上返回、右上「更多」（分享名片 / 举报）、其右侧「群成员设置」齿轮（仅带 groupId 时）、居中「详细资料」。
     private func profileCover(_ user: User) -> some View {
         ZStack(alignment: .top) {
             Rectangle().fill(OCTheme.profileCoverGradient)
@@ -192,7 +251,7 @@ struct UserProfileView: View {
             }
 
             Text("详细资料")
-                .font(.system(size: 16, weight: .medium))
+                .font(OCFont.medium(16))
                 .foregroundColor(OCTheme.card)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 16)
@@ -202,34 +261,41 @@ struct UserProfileView: View {
                     dismiss()
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(OCFont.semibold(19))
                         .foregroundColor(OCTheme.card)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("返回")
                 Spacer(minLength: 0)
 
-                Menu {
-                    Button {
-                        showShareCard = true
-                    } label: {
-                        Label("分享名片", systemImage: "square.and.arrow.up")
-                    }
-                    if !isSelf {
-                        Button(role: .destructive) {
-                            showReport = true
-                        } label: {
-                            Label("举报", systemImage: "exclamationmark.triangle")
-                        }
-                    }
+                // Android `ProfileCover`：MoreVert 在左，Settings 齿轮在其右侧。
+                Button {
+                    menuOpen = true
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(OCFont.regular(20))
                         .foregroundColor(OCTheme.card)
-                        .frame(width: 40, height: 44)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("更多")
+
+                if memberSettingsGroupId != nil {
+                    Button {
+                        memberSettingsRoute = true
+                    } label: {
+                        Image(systemName: "gearshape.fill")
+                            .font(OCFont.regular(20))
+                            .foregroundColor(OCTheme.card)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("群成员设置")
+                }
             }
             .padding(.horizontal, 4)
             .padding(.top, 4)
@@ -238,13 +304,30 @@ struct UserProfileView: View {
         .clipped()
     }
 
+    /// Android `DropdownMenu` 的两项：分享名片（橙）、举报（红，自己时不出现）。
+    private var profileMenuItems: [OCTopMenuItem] {
+        var items: [OCTopMenuItem] = [
+            OCTopMenuItem(title: "分享名片", symbol: "square.and.arrow.up", tint: OCTheme.orange) {
+                showShareCard = true
+            }
+        ]
+        if !isSelf {
+            items.append(
+                OCTopMenuItem(title: "举报", symbol: "exclamationmark.triangle", tint: OCTheme.danger) {
+                    showReport = true
+                }
+            )
+        }
+        return items
+    }
+
     private var onlineTag: some View {
         HStack(spacing: 4) {
             Circle()
                 .fill(OCTheme.online)
                 .frame(width: 5, height: 5)
             Text("在线")
-                .font(.system(size: 10))
+                .font(OCFont.regular(10))
                 .foregroundColor(OCTheme.onlineText)
         }
         .padding(.horizontal, 7)
@@ -271,7 +354,7 @@ struct UserProfileView: View {
     private func contactCard(_ user: User) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("更多信息")
-                .font(.system(size: 14, weight: .semibold))
+                .font(OCFont.semibold(14))
                 .foregroundColor(OCTheme.text)
 
             infoLine(label: "橘子号", top: 11) {
@@ -282,10 +365,10 @@ struct UserProfileView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Text(user.orangeNumber.isEmpty ? "—" : user.orangeNumber)
-                                .font(.system(size: 13))
+                                .font(OCFont.regular(13))
                                 .foregroundColor(OCTheme.text)
                             Image(systemName: "doc.on.doc")
-                                .font(.system(size: 12))
+                                .font(OCFont.regular(12))
                                 .foregroundColor(OCTheme.secondaryText)
                         }
                     }
@@ -294,7 +377,7 @@ struct UserProfileView: View {
 
                     if user.isPretty {
                         Text("靓号")
-                            .font(.system(size: 10, weight: .medium))
+                            .font(OCFont.medium(10))
                             .foregroundColor(OCTheme.orangeDeep)
                     }
                 }
@@ -302,13 +385,13 @@ struct UserProfileView: View {
 
             infoLine(label: "性别", top: 9) {
                 Text(user.genderText.isEmpty ? "保密" : user.genderText)
-                    .font(.system(size: 13))
+                    .font(OCFont.regular(13))
                     .foregroundColor(user.genderText.isEmpty ? OCTheme.secondaryText : OCTheme.text)
             }
 
             infoLine(label: "地区", top: 9) {
                 Text(regionText(user))
-                    .font(.system(size: 13))
+                    .font(OCFont.regular(13))
                     .foregroundColor((user.region ?? "").isEmpty ? OCTheme.secondaryText : OCTheme.text)
             }
 
@@ -318,12 +401,12 @@ struct UserProfileView: View {
                 .padding(.top, 12)
 
             Text("个性签名")
-                .font(.system(size: 11))
+                .font(OCFont.regular(11))
                 .foregroundColor(OCTheme.secondaryText)
                 .padding(.top, 10)
 
             Text(signatureText(user))
-                .font(.system(size: 14))
+                .font(OCFont.regular(14))
                 .foregroundColor(signatureText(user).isEmpty ? OCTheme.secondaryText : OCTheme.text)
                 .lineSpacing(21 - 14 - 2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -344,7 +427,7 @@ struct UserProfileView: View {
     ) -> some View {
         HStack(spacing: 0) {
             Text(label)
-                .font(.system(size: 12))
+                .font(OCFont.regular(12))
                 .foregroundColor(OCTheme.secondaryText)
                 .frame(width: 58, alignment: .leading)
             content()
@@ -373,14 +456,14 @@ struct UserProfileView: View {
             } label: {
                 HStack(spacing: 0) {
                     Text("动态")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(OCFont.semibold(14))
                         .foregroundColor(OCTheme.text)
                     Spacer(minLength: 0)
                     Text("查看全部")
-                        .font(.system(size: 11.5))
+                        .font(OCFont.regular(11.5))
                         .foregroundColor(OCTheme.secondaryText)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(OCFont.semibold(12))
                         .foregroundColor(OCTheme.secondaryText)
                         .frame(width: 15)
                 }
@@ -394,27 +477,27 @@ struct UserProfileView: View {
                         ProgressView()
                             .scaleEffect(0.65)
                         Text("加载中…")
-                            .font(.system(size: 12))
+                            .font(OCFont.regular(12))
                             .foregroundColor(OCTheme.secondaryText)
                     }
                     .padding(.top, 10)
                 } else if let momentsError, moments.isEmpty {
                     HStack(spacing: 8) {
                         Text(momentsError)
-                            .font(.system(size: 12))
+                            .font(OCFont.regular(12))
                             .foregroundColor(OCTheme.secondaryText)
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         Button("重试") {
                             Task { await loadMoments() }
                         }
-                        .font(.system(size: 12, weight: .medium))
+                        .font(OCFont.medium(12))
                         .foregroundColor(OCTheme.orange)
                     }
                     .padding(.top, 10)
                 } else if moments.isEmpty {
                     Text("还没有发布动态")
-                        .font(.system(size: 12.5))
+                        .font(OCFont.regular(12.5))
                         .foregroundColor(OCTheme.secondaryText)
                         .padding(.top, 10)
                 } else {
@@ -444,7 +527,7 @@ struct UserProfileView: View {
                     let text = moment.displayText
                     if !text.isEmpty {
                         Text(text)
-                            .font(.system(size: 13))
+                            .font(OCFont.regular(13))
                             .foregroundColor(OCTheme.text)
                             .lineSpacing(19 - 13 - 2)
                             .lineLimit(2)
@@ -470,7 +553,7 @@ struct UserProfileView: View {
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(OCFont.semibold(12))
                     .foregroundColor(OCTheme.secondaryText)
                     .frame(width: 15)
             }
@@ -483,7 +566,7 @@ struct UserProfileView: View {
     // MARK: - 操作卡
 
     /// Android `ProfileActionCard`：圆角 18、内边距 14；自己 → 编辑资料；好友 → 发消息 + 设置备注，分割线 + 删除好友；
-    /// 等待验证 / 禁止加好友 / 添加好友（含问题提示与说明）；最后是黑名单入口。
+    /// 等待验证 / 禁止加好友 / 添加好友（含问题提示与说明）；最后是黑名单入口（仅非群内场景）。
     private func actionCard(_ user: User) -> some View {
         VStack(spacing: 0) {
             if isSelf {
@@ -504,17 +587,16 @@ struct UserProfileView: View {
                     showDeleteConfirm = true
                 } label: {
                     Text("删除好友")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(OCFont.medium(14))
                         .foregroundColor(OCTheme.danger)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 40)
+                        .padding(.vertical, 12)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.vertical, 2)
             } else if requestPending {
                 Text("等待验证")
-                    .font(.system(size: 15))
+                    .font(OCFont.regular(15))
                     .foregroundColor(OCTheme.secondaryText)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
@@ -522,14 +604,14 @@ struct UserProfileView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
             } else if friendRequestsBlocked {
                 Text("对方已禁止加好友")
-                    .font(.system(size: 15))
+                    .font(OCFont.regular(15))
                     .foregroundColor(OCTheme.secondaryText)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)
                     .background(OCTheme.background)
                     .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
                 Text("对方关闭了好友申请，暂时无法添加")
-                    .font(.system(size: 11))
+                    .font(OCFont.regular(11))
                     .foregroundColor(OCTheme.secondaryText)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
@@ -537,16 +619,20 @@ struct UserProfileView: View {
             } else {
                 let questionMode = friendAddMode == "question"
                 primaryButton(questionMode ? "回答问题并添加" : "添加到通讯录") {
-                    applyMessage = ""
-                    showApplySheet = true
+                    if questionMode {
+                        showQuestionDialog = true
+                    } else {
+                        applyMessage = ""
+                        showApplySheet = true
+                    }
                 }
                 if questionMode {
                     HStack(alignment: .center, spacing: 6) {
                         Image(systemName: "questionmark.circle")
-                            .font(.system(size: 14))
+                            .font(OCFont.regular(14))
                             .foregroundColor(OCTheme.pretty)
                         Text(friendQuestion.isEmpty ? "对方设置了好友验证问题" : friendQuestion)
-                            .font(.system(size: 11))
+                            .font(OCFont.regular(11))
                             .foregroundColor(OCTheme.text)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -558,14 +644,15 @@ struct UserProfileView: View {
                     .padding(.top, 9)
                 }
                 Text(addHint)
-                    .font(.system(size: 11))
+                    .font(OCFont.regular(11))
                     .foregroundColor(OCTheme.secondaryText)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 9)
             }
 
-            if !isSelf {
+            // Android：`showBlock && !isSelf`，群内进入（groupId != nil）时不展示黑名单入口。
+            if groupId == nil && !isSelf {
                 Rectangle()
                     .fill(OCTheme.separator)
                     .frame(height: 0.5)
@@ -578,14 +665,14 @@ struct UserProfileView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "hand.raised")
-                            .font(.system(size: 17))
+                            .font(OCFont.regular(17))
                             .foregroundColor(blocked ? OCTheme.secondaryText : OCTheme.danger)
                         Text(blocked ? "解除黑名单" : "加入黑名单")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(OCFont.medium(14))
                             .foregroundColor(blocked ? OCTheme.text : OCTheme.danger)
                         Spacer(minLength: 0)
                         Text(blocked ? "解除后仍需重新添加好友" : "拉黑后解除好友关系")
-                            .font(.system(size: 11))
+                            .font(OCFont.regular(11))
                             .foregroundColor(OCTheme.secondaryText)
                     }
                     .padding(.vertical, 12)
@@ -618,7 +705,7 @@ struct UserProfileView: View {
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                 } else {
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(OCFont.semibold(15))
                         .foregroundColor(.white)
                 }
             }
@@ -633,7 +720,7 @@ struct UserProfileView: View {
     private func outlineButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: .medium))
+                .font(OCFont.medium(15))
                 .foregroundColor(OCTheme.orangeDeep)
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
@@ -650,11 +737,13 @@ struct UserProfileView: View {
     private var applySheet: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text(friendAddMode == "question" && !friendQuestion.isEmpty
-                     ? friendQuestion
-                     : "附言")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(OCTheme.secondaryText)
+                Text(
+                    friendAddMode == "question" && !friendQuestion.isEmpty
+                        ? friendQuestion
+                        : "附言"
+                )
+                .font(OCFont.medium(13))
+                .foregroundColor(OCTheme.secondaryText)
                 OCInputField(
                     placeholder: friendAddMode == "question" ? "填写验证答案" : "我是…（选填）",
                     text: $applyMessage,
@@ -664,7 +753,7 @@ struct UserProfileView: View {
                     title: "发送申请",
                     loading: submitting,
                     enabled: !submitting,
-                    action: sendApply
+                    action: { sendApply(answer: nil) }
                 )
                 Spacer(minLength: 0)
             }
@@ -717,7 +806,8 @@ struct UserProfileView: View {
                 let cached = app.friends.first(where: { $0.user.id == userId })?.remark ?? ""
                 remark = cached.trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            blocked = await loadBlockedState()
+            // Android 仅在非群内场景查询黑名单状态。
+            blocked = groupId == nil ? await loadBlockedState() : false
             errorText = nil
         } catch {
             errorText = OCPageError.text(of: error)
@@ -768,18 +858,18 @@ struct UserProfileView: View {
         }
     }
 
-    private func sendApply() {
+    /// Android：普通添加走「验证语」弹窗；问题模式先回答再发送，验证语固定「我是橘子聊用户」。
+    private func sendApply(answer: String?) {
         guard !submitting else { return }
+        let text = (answer ?? applyMessage).trimmingCharacters(in: .whitespacesAndNewlines)
+        if friendAddMode == "question", text.isEmpty {
+            app.showToast("请填写验证答案")
+            return
+        }
         submitting = true
-        let text = applyMessage.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
             do {
                 if friendAddMode == "question" {
-                    if text.isEmpty {
-                        app.showToast("请填写验证答案")
-                        submitting = false
-                        return
-                    }
                     _ = try await app.sendFriendRequest(to: userId, message: "我是橘子聊用户", answer: text)
                 } else {
                     _ = try await app.sendFriendRequest(to: userId, message: text)
@@ -818,7 +908,6 @@ struct UserProfileView: View {
     }
 
     private func deleteFriend() {
-        showDeleteConfirm = false
         Task {
             do {
                 let response: FriendDeleteResponse = try await APIClient.shared.delete(
@@ -854,6 +943,70 @@ struct UserProfileView: View {
                 app.showToast(value ? "已加入黑名单" : "已解除黑名单")
             } catch {
                 app.showToast(OCPageError.text(of: error))
+            }
+        }
+    }
+}
+
+// MARK: - 好友验证问题弹窗
+
+/// Android `FriendQuestionDialog`：标题 18 Bold + OrangeSoft 问题框 + 输入框 + 取消 / 发送申请。
+struct FriendQuestionOverlay: View {
+    let question: String
+    let onDismiss: () -> Void
+    let onConfirm: (String) -> Void
+
+    @State private var answer = ""
+
+    private var trimmed: String {
+        answer.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        ZStack {
+            OCTheme.dialogScrim
+                .ignoresSafeArea()
+                .onTapGesture { onDismiss() }
+            OCDialogCard {
+                Text("回答问题")
+                    .font(OCFont.bold(18))
+                    .foregroundColor(OCTheme.text)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("验证问题")
+                        .font(OCFont.medium(10.5))
+                        .foregroundColor(OCTheme.orangeDeep)
+                    Text(question)
+                        .font(OCFont.regular(14))
+                        .foregroundColor(OCTheme.text)
+                        .lineSpacing(20 - 14 - 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(OCTheme.orangeSoft)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.top, 12)
+
+                OCInputField(
+                    placeholder: "输入你的答案",
+                    text: $answer,
+                    submitLabel: .done,
+                    onSubmit: { if !trimmed.isEmpty { onConfirm(trimmed) } }
+                )
+                .padding(.top, 12)
+
+                HStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    OCDialogActionButton(title: "取消", action: onDismiss)
+                    OCDialogActionButton(
+                        title: "发送申请",
+                        primary: true,
+                        enabled: !trimmed.isEmpty,
+                        action: { onConfirm(trimmed) }
+                    )
+                }
+                .padding(.top, 16)
             }
         }
     }
@@ -1141,3 +1294,4 @@ struct ShareCardResponse: Decodable {
         failedCount = failedIds?.count ?? 0
     }
 }
+

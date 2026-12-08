@@ -186,7 +186,8 @@ struct MemberManageView: View {
                 .padding(.bottom, 5)
             ForEach(members) { member in
                 NavigationLink {
-                    GroupMemberSettingsView(groupId: groupId, userId: member.user.id)
+                    // Android `memberClick`：nav.push(Route.UserProfile(member.user.id, groupId = groupId))
+                    UserProfileView(userId: member.user.id, groupId: groupId)
                 } label: {
                     memberRow(member)
                 }
@@ -217,7 +218,7 @@ struct MemberManageView: View {
                     .id("member-letter-\(section.letter)")
                 ForEach(section.members) { member in
                     NavigationLink {
-                        GroupMemberSettingsView(groupId: groupId, userId: member.user.id)
+                        UserProfileView(userId: member.user.id, groupId: groupId)
                     } label: {
                         memberRow(member)
                     }

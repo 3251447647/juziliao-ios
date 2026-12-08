@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 单群聊天记录搜索：可独立推入页面，不依赖聊天页已加载消息。
 struct GroupChatSearchView: View {
+    @Environment(\.dismiss) private var dismiss
     let groupId: Int
     let title: String
     @State private var results: [MessageSearchHit] = []
@@ -17,6 +18,10 @@ struct GroupChatSearchView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            OCAppTopBar(
+                title: title.isEmpty ? "查找聊天记录" : title,
+                onBack: { dismiss() }
+            )
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(OCFont.regular(18))
@@ -37,8 +42,7 @@ struct GroupChatSearchView: View {
             content
         }
         .background(OCTheme.background)
-        .navigationTitle(title.isEmpty ? "查找聊天记录" : title)
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task(id: keyword) {
             await search()
@@ -158,12 +162,15 @@ struct GroupManageView: View {
     }
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("群管理")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .task {
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "群管理", onBack: { dismiss() })
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task {
                 await load()
                 await loadRequests()
             }
@@ -326,8 +333,7 @@ struct GroupManageView: View {
                 }
 
                 OCSectionLabel(title: "群资料")
-                OCCardBox {
-                    OCManageRow(
+                OCCardBox {                    OCManageRow(
                         icon: "megaphone.fill",
                         title: "群公告",
                         subtitle: GroupText.noticeSummary(
