@@ -95,12 +95,6 @@ struct UserProfileView: View {
                 GroupMemberSettingsView(groupId: memberSettingsGroupId, userId: userId)
             }
         }
-        .sheet(isPresented: $showApplySheet) {
-            applySheet
-        }
-        .sheet(isPresented: $showRemarkSheet) {
-            remarkSheet
-        }
         .sheet(isPresented: $showShareCard) {
             ShareFriendCardSheet(userId: userId, name: user?.displayName ?? "")
         }
@@ -108,7 +102,37 @@ struct UserProfileView: View {
             ReportUserSheet(userId: userId)
         }
         .overlay {
-            if showQuestionDialog, let user {
+            // Android `InputDialog`：添加到通讯录 / 设置备注 均为 24 圆角弹窗，不是独立页。
+            if showApplySheet {
+                OCInputOverlay(
+                    title: "添加到通讯录",
+                    placeholder: "填写验证语",
+                    initialValue: "我是橘子聊用户",
+                    confirmText: "发送",
+                    maxLength: 100,
+                    onConfirm: { message in
+                        showApplySheet = false
+                        sendApply(answer: nil, message: message)
+                    },
+                    onDismiss: { showApplySheet = false }
+                )
+            }
+            if showRemarkSheet {
+                OCInputOverlay(
+                    title: "设置备注",
+                    placeholder: "输入备注名",
+                    initialValue: remark,
+                    confirmText: "保存",
+                    maxLength: 32,
+                    onConfirm: { value in
+                        showRemarkSheet = false
+                        remarkDraft = value
+                        saveRemark()
+                    },
+                    onDismiss: { showRemarkSheet = false }
+                )
+            }
+            if showQuestionDialog {
                 FriendQuestionOverlay(
                     question: friendQuestion.isEmpty ? "对方设置了好友验证问题" : friendQuestion,
                     onDismiss: { showQuestionDialog = false },
@@ -622,7 +646,7 @@ struct UserProfileView: View {
                     if questionMode {
                         showQuestionDialog = true
                     } else {
-                        applyMessage = ""
+                        applyMessage = "我是橘子聊用户"
                         showApplySheet = true
                     }
                 }
@@ -732,64 +756,6 @@ struct UserProfileView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - 弹层
-
-    private var applySheet: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(
-                    friendAddMode == "question" && !friendQuestion.isEmpty
-                        ? friendQuestion
-                        : "附言"
-                )
-                .font(OCFont.medium(13))
-                .foregroundColor(OCTheme.secondaryText)
-                OCInputField(
-                    placeholder: friendAddMode == "question" ? "填写验证答案" : "我是…（选填）",
-                    text: $applyMessage,
-                    submitLabel: .done
-                )
-                OCPrimaryButton(
-                    title: "发送申请",
-                    loading: submitting,
-                    enabled: !submitting,
-                    action: { sendApply(answer: nil) }
-                )
-                Spacer(minLength: 0)
-            }
-            .padding(20)
-            .background(OCTheme.background)
-            .navigationTitle("添加到通讯录")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("取消") { showApplySheet = false }
-                }
-            }
-        }
-        .presentationDetents([.height(280)])
-    }
-
-    private var remarkSheet: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                OCInputField(placeholder: "输入备注名", text: $remarkDraft, submitLabel: .done)
-                OCPrimaryButton(title: "保存", enabled: !submitting) { saveRemark() }
-                Spacer(minLength: 0)
-            }
-            .padding(20)
-            .background(OCTheme.background)
-            .navigationTitle("设置备注")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("取消") { showRemarkSheet = false }
-                }
-            }
-        }
-        .presentationDetents([.height(240)])
-    }
-
     // MARK: - 数据
 
     private func load() async {
@@ -859,9 +825,9 @@ struct UserProfileView: View {
     }
 
     /// Android：普通添加走「验证语」弹窗；问题模式先回答再发送，验证语固定「我是橘子聊用户」。
-    private func sendApply(answer: String?) {
+    private func sendApply(answer: String?, message: String? = nil) {
         guard !submitting else { return }
-        let text = (answer ?? applyMessage).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = (answer ?? message ?? applyMessage).trimmingCharacters(in: .whitespacesAndNewlines)
         if friendAddMode == "question", text.isEmpty {
             app.showToast("请填写验证答案")
             return
@@ -1046,7 +1012,7 @@ struct ShareFriendCardSheet: View {
                             } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: selected.contains(friend.user.id) ? "checkmark.circle.fill" : "circle")
-                                        .font(.system(size: 18))
+                                        .font(OCFont.regular(18))
                                         .foregroundColor(selected.contains(friend.user.id) ? OCTheme.orange : OCTheme.secondaryText)
                                     OCAvatar(
                                         url: friend.user.avatar,
@@ -1075,7 +1041,7 @@ struct ShareFriendCardSheet: View {
                     share()
                 } label: {
                     Text(sending ? "分享中…" : "分享给 \(selected.count) 位好友")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(OCFont.semibold(15))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 48)
@@ -1145,7 +1111,7 @@ struct ReportUserSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("请选择举报原因，可补充说明")
-                        .font(.system(size: 12))
+                        .font(OCFont.regular(12))
                         .foregroundColor(OCTheme.secondaryText)
 
                     ForEach(reasons, id: \.self) { item in
@@ -1165,12 +1131,12 @@ struct ReportUserSheet: View {
                                         )
                                     if reason == item {
                                         Image(systemName: "checkmark")
-                                            .font(.system(size: 11, weight: .bold))
+                                            .font(OCFont.bold(11))
                                             .foregroundColor(.white)
                                     }
                                 }
                                 Text(item)
-                                    .font(.system(size: 15, weight: reason == item ? .semibold : .regular))
+                                    .font(reason == item ? OCFont.semibold(15) : OCFont.regular(15))
                                     .foregroundColor(OCTheme.text)
                                 Spacer(minLength: 0)
                             }
@@ -1198,13 +1164,13 @@ struct ReportUserSheet: View {
                         }
 
                     Text("\(detail.count)/200")
-                        .font(.system(size: 11))
+                        .font(OCFont.regular(11))
                         .foregroundColor(OCTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .trailing)
 
                     if let errorText {
                         Text(errorText)
-                            .font(.system(size: 12))
+                            .font(OCFont.regular(12))
                             .foregroundColor(OCTheme.danger)
                     }
 

@@ -22,6 +22,8 @@ final class AppState: ObservableObject {
     @Published var incomingRequests: [FriendRequest] = []
     @Published var outgoingRequests: [FriendRequest] = []
     @Published var notices: [Notice] = []
+    /// 通讯录三个入口的未读角标：新朋友 / 群通知 / 系统通知，由 /notices/categories 提供。
+    @Published private(set) var noticeBadges = NoticeBadges()
 
     // MARK: 状态
 
@@ -90,11 +92,20 @@ final class AppState: ObservableObject {
         notices.filter { !$0.isRead }.count
     }
 
+    var unreadGroupNotices: Int {
+        noticeBadges.group
+    }
+
+    var unreadSystemNotices: Int {
+        noticeBadges.system
+    }
+
     var groupConversations: [Conversation] {
         conversations.filter { $0.isGroup }
     }
 
-    var contactsBadge: Int { pendingIncomingCount }
+    /// 通讯录 Tab 角标 = 新朋友 + 群通知 + 系统通知（与 Android `contactsBadge` 一致）。
+    var contactsBadge: Int { pendingIncomingCount + unreadGroupNotices + unreadSystemNotices }
 
     // MARK: 朋友圈角标
 
@@ -212,6 +223,7 @@ final class AppState: ObservableObject {
         await refreshFriends()
         await refreshRequests()
         await refreshNotices()
+        await refreshNoticeBadges()
     }
 
     // MARK: - 账号操作
@@ -363,6 +375,7 @@ final class AppState: ObservableObject {
         incomingRequests = []
         outgoingRequests = []
         notices = []
+        noticeBadges = NoticeBadges()
         peerReads = [:]
         latestMessage = nil
         conversationError = nil
@@ -579,11 +592,13 @@ final class AppState: ObservableObject {
         replaceRequest(response.request)
         await refreshFriends()
         await refreshConversations()
+        await refreshNoticeBadges()
     }
 
     func rejectFriendRequest(_ request: FriendRequest) async throws {
         let response: FriendRequestResponse = try await api.post(Endpoints.Path.friendRequestReject(request.id))
         replaceRequest(response.request)
+        await refreshNoticeBadges()
     }
 
     private func replaceRequest(_ request: FriendRequest) {
@@ -595,13 +610,27 @@ final class AppState: ObservableObject {
         }
     }
 
-    func refreshNotices() async {
+    func refreshNotices(scope: NoticeCategory? = nil) async {
         guard SessionStore.shared.token != nil else { return }
         do {
-            let response: NoticeListResponse = try await api.get(Endpoints.Path.notices)
-            notices = response.notices
+            var query: [String: String] = [:]
+            if let scope {
+                query["scope"] = scope.rawValue
+                query["limit"] = "100"
+            }
+            let response: NoticeListResponse = try await api.get(
+                Endpoints.Path.notices,
+                query: query
+            )
+            if scope == nil {
+                notices = response.notices
+                saveNotices()
+            } else {
+                // 分类刷新只补齐该分类（老服务端不支持 scope 时返回全量，再本地过滤）。
+                mergeNotices(response.notices)
+            }
             noticesError = nil
-            saveNotices()
+            await refreshNoticeBadges()
         } catch let error as APIClientError {
             if error.isUnauthorized { return }
             noticesError = error.message
@@ -610,12 +639,51 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// 拉取三个入口的未读角标。失败时用本地通知兜底，不阻塞页面。
+    func refreshNoticeBadges() async {
+        guard SessionStore.shared.token != nil else { return }
+        do {
+            let response: NoticeCategoriesResponse = try await api.get(Endpoints.Path.noticeCategories)
+            noticeBadges = NoticeBadges(
+                friend: response.badges.friend,
+                group: response.badges.group,
+                system: response.badges.system,
+                total: response.badges.total
+            )
+        } catch {
+            // 老服务端没有 /notices/categories：按本地缓存的通知做同口径兜底。
+            var badges = NoticeRouting.unreadBadges(notices)
+            badges.friend = pendingIncomingCount
+            noticeBadges = badges
+        }
+    }
+
+    /// 把一批通知并入本地缓存（按 id 去重，新数据覆盖旧数据）。
+    private func mergeNotices(_ items: [Notice]) {
+        guard !items.isEmpty else { return }
+        var indexById: [Int: Int] = [:]
+        for (index, notice) in notices.enumerated() {
+            indexById[notice.id] = index
+        }
+        for item in items {
+            if let index = indexById[item.id] {
+                notices[index] = item
+            } else {
+                notices.append(item)
+                indexById[item.id] = notices.count - 1
+            }
+        }
+        notices.sort { ($0.createdAt ?? 0) > ($1.createdAt ?? 0) }
+        saveNotices()
+    }
+
     func markNoticeRead(_ notice: Notice) {
         guard let index = notices.firstIndex(where: { $0.id == notice.id }), !notices[index].isRead else { return }
         notices[index].read = true
         saveNotices()
         Task { [weak self] in
             guard let self else { return }
+            defer { Task { await self.refreshNoticeBadges() } }
             do {
                 let _: EmptyResponse = try await self.api.send("POST", Endpoints.Path.noticeRead(notice.id))
             } catch {
@@ -624,11 +692,44 @@ final class AppState: ObservableObject {
         }
     }
 
-    func markAllNoticesRead() async {
+    /// 按分类批量已读：群通知页 / 系统通知页进入时用，不影响其他分类。
+    func markNoticesRead(_ items: [Notice], category: NoticeCategory) {
+        let unread = items.filter { !$0.isRead }
+        guard !unread.isEmpty else { return }
+        for notice in unread {
+            if let index = notices.firstIndex(where: { $0.id == notice.id }) {
+                notices[index].read = true
+            }
+        }
+        saveNotices()
+        Task { [weak self] in
+            guard let self else { return }
+            defer { Task { await self.refreshNoticeBadges() } }
+            do {
+                let _: EmptyResponse = try await self.api.post(
+                    Endpoints.Path.noticesReadAll,
+                    query: ["scope": category.rawValue]
+                )
+            } catch {
+                // 静默：下次刷新会校正。
+            }
+        }
+    }
+
+    func markAllNoticesRead(scope: NoticeCategory? = nil) async {
         do {
-            let _: EmptyResponse = try await api.post(Endpoints.Path.noticesReadAll)
-            for index in notices.indices { notices[index].read = true }
+            let path = Endpoints.Path.noticesReadAll
+            let query: [String: String] = scope == nil ? [:] : ["scope": scope?.rawValue ?? "all"]
+            let _: EmptyResponse = try await api.post(path, query: query)
+            if let scope {
+                for index in notices.indices where NoticeRouting.category(of: notices[index]) == scope {
+                    notices[index].read = true
+                }
+            } else {
+                for index in notices.indices { notices[index].read = true }
+            }
             saveNotices()
+            await refreshNoticeBadges()
         } catch let error as APIClientError {
             showToast(error.message)
         } catch {
@@ -719,12 +820,17 @@ final class AppState: ObservableObject {
             )
             Task { await refreshConversations() }
         case RealtimeEvent.noticeNew:
-            Task { await refreshNotices() }
+            Task {
+                await refreshNotices()
+                await refreshNoticeBadges()
+                NotificationCenter.default.post(name: .ocNoticesChanged, object: nil)
+            }
         case RealtimeEvent.friendRequest, RealtimeEvent.friendAccepted:
             Task {
                 await refreshRequests()
                 await refreshFriends()
                 await refreshConversations()
+                await refreshNoticeBadges()
             }
         case RealtimeEvent.userUpdated:
             if let user = event.decode(User.self, key: "user"), user.id == me?.id {

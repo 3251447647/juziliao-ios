@@ -333,7 +333,8 @@ struct GroupManageView: View {
                 }
 
                 OCSectionLabel(title: "群资料")
-                OCCardBox {                    OCManageRow(
+                OCCardBox {
+                    OCManageRow(
                         icon: "megaphone.fill",
                         title: "群公告",
                         subtitle: GroupText.noticeSummary(

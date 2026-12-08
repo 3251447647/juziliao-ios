@@ -343,6 +343,8 @@ extension Notification.Name {
     static let ocFriendsChanged = Notification.Name("oc.friendsChanged")
     static let ocReconnected = Notification.Name("oc.reconnected")
     static let ocWalletChanged = Notification.Name("oc.walletChanged")
+    /// 通知列表变化（notice.new 推送或主动刷新），供通知页实时刷新。
+    static let ocNoticesChanged = Notification.Name("oc.noticesChanged")
     static let ocTokenRefreshed = Notification.Name("oc.tokenRefreshed")
     static let ocSessionExpired = Notification.Name("oc.sessionExpired")
 }

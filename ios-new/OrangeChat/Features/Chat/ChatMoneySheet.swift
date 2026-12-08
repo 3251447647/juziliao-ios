@@ -207,8 +207,14 @@ struct ChatMoneySheet: View {
     @State private var step = 0
     @State private var password = ""
     @State private var passwordWasSet = false
+    @State private var showSetupHint = false
     @State private var sending = false
     @State private var sendError: String?
+
+    /// 是否要先设置支付密码：本地已知未设置，或首次发送被服务端告知未设置。
+    private var needsPasswordSetup: Bool {
+        (!hasPaymentPassword && !passwordWasSet) || showSetupHint
+    }
 
     private var groupReceivers: [MoneyReceiver] {
         receivers.filter { $0.id != myUserId }
@@ -574,9 +580,9 @@ struct ChatMoneySheet: View {
             Text(stepSummary)
                 .font(OCFont.bodyMedium)
                 .foregroundColor(OCTheme.text)
-            Text(hasPaymentPassword || passwordWasSet
-                 ? "请输入 6 位支付密码确认"
-                 : "首次消费需设置 6 位数字支付密码，设置后仅用于站内消费验证")
+            Text(needsPasswordSetup
+                 ? "首次消费需设置 6 位数字支付密码，设置后仅用于站内消费验证"
+                 : "请输入 6 位支付密码确认")
                 .font(OCFont.bodySmall)
                 .foregroundColor(OCTheme.secondaryText)
             SecureField("6 位支付密码", text: $password)
@@ -709,7 +715,7 @@ struct ChatMoneySheet: View {
         sending = true
         sendError = nil
         Task {
-            if !hasPaymentPassword && !passwordWasSet {
+            if needsPasswordSetup {
                 let failure = await setupPaymentPassword(value)
                 if let failure {
                     sendError = failure
@@ -717,6 +723,7 @@ struct ChatMoneySheet: View {
                     return
                 }
                 passwordWasSet = true
+                showSetupHint = false
             }
             await send(value)
             sending = false
@@ -805,6 +812,7 @@ struct ChatMoneySheet: View {
             sendError = error.message
             if error.code == "PAYMENT_PASSWORD_NOT_SET" {
                 passwordWasSet = false
+                showSetupHint = true
                 password = ""
             } else if error.code == "PAYMENT_PASSWORD_INVALID" {
                 password = ""

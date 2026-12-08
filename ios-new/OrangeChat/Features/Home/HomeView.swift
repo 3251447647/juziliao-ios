@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 // MARK: - 行模型
 
@@ -182,7 +183,7 @@ struct HomeView: View {
                 UserProfileView(userId: userId)
             }
         }
-        .fullScreenCover(isPresented: $showScanner) {
+        .sheet(isPresented: $showScanner) {
             ScannerView(
                 onResult: { code in
                     showScanner = false

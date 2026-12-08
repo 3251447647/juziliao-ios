@@ -4,6 +4,7 @@ import SwiftUI
 /// 卡片内部有「同意 / 拒绝」按钮，整体不做点击跳转，避免链接与按钮抢手势。
 struct GroupJoinRequestsView: View {
     @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
 
     let groupId: Int
 
@@ -18,12 +19,15 @@ struct GroupJoinRequestsView: View {
     }
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("入群申请")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .task { await load() }
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "入群申请", onBack: { dismiss() })
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
             .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
                 let changed = GroupEvents.groupId(from: note)
                 guard changed == 0 || changed == groupId else { return }

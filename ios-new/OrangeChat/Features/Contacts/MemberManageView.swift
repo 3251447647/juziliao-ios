@@ -4,6 +4,7 @@ import SwiftUI
 /// 版式对齐 `MemberManageScreen.kt`：42 圆形头像、14.5 昵称、10.5 角色行、右缩 20。
 struct MemberManageView: View {
     @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
 
     let groupId: Int
 
@@ -51,12 +52,15 @@ struct MemberManageView: View {
     }
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("成员管理")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .task { await load() }
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "成员管理", onBack: { dismiss() })
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
             .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
                 let changed = GroupEvents.groupId(from: note)
                 guard changed == 0 || changed == groupId else { return }

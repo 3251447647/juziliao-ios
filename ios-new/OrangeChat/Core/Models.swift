@@ -1705,6 +1705,8 @@ struct GroupCreateResponse: Decodable {
 // MARK: - 通知
 
 /// serializeNotice：{id, type, title, body, refId, actorId, action, actor, read, createdAt}。
+/// 新版服务端额外下发 category / managerOnly / requiresAction / groupManaged，
+/// 老服务端缺字段时用本地语义分类兜底（见 NoticeRouting）。
 struct Notice: Codable, Hashable, Identifiable {
     var id: Int = 0
     var type: String = ""
@@ -1716,6 +1718,10 @@ struct Notice: Codable, Hashable, Identifiable {
     var actor: User?
     var read: Bool?
     var createdAt: Int64?
+    var category: String?
+    var managerOnly: Bool?
+    var requiresAction: Bool?
+    var groupManaged: Bool?
 
     var isRead: Bool { read ?? false }
 
@@ -1725,6 +1731,7 @@ struct Notice: Codable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, type, title, body, refId, actorId, action, actor, read, createdAt
+        case category, managerOnly, requiresAction, groupManaged
     }
 
     init(from decoder: Decoder) throws {
@@ -1743,6 +1750,10 @@ struct Notice: Codable, Hashable, Identifiable {
         actor = (try? c.decodeIfPresent(User.self, forKey: .actor))
         read = (try? c.decodeIfPresent(Bool.self, forKey: .read))
         createdAt = (try? c.decodeIfPresent(Int64.self, forKey: .createdAt))
+        category = (try? c.decodeIfPresent(String.self, forKey: .category))
+        managerOnly = (try? c.decodeIfPresent(Bool.self, forKey: .managerOnly))
+        requiresAction = (try? c.decodeIfPresent(Bool.self, forKey: .requiresAction))
+        groupManaged = (try? c.decodeIfPresent(Bool.self, forKey: .groupManaged))
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1757,19 +1768,64 @@ struct Notice: Codable, Hashable, Identifiable {
         try c.encodeIfPresent(actor, forKey: .actor)
         try c.encodeIfPresent(read, forKey: .read)
         try c.encodeIfPresent(createdAt, forKey: .createdAt)
+        try c.encodeIfPresent(category, forKey: .category)
+        try c.encodeIfPresent(managerOnly, forKey: .managerOnly)
+        try c.encodeIfPresent(requiresAction, forKey: .requiresAction)
+        try c.encodeIfPresent(groupManaged, forKey: .groupManaged)
     }
 }
 
 struct NoticeListResponse: Decodable {
     var notices: [Notice] = []
     var hasMore: Bool = false
+    var scope: String = "all"
 
-    private enum CodingKeys: String, CodingKey { case notices, hasMore }
+    private enum CodingKeys: String, CodingKey { case notices, hasMore, scope }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         notices = (try? c.decodeIfPresent([Notice].self, forKey: .notices)) ?? []
         hasMore = (try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? false
+        scope = (try? c.decodeIfPresent(String.self, forKey: .scope)) ?? "all"
+    }
+}
+
+/// GET /notices/categories：通讯录三个入口的未读角标数据源。
+struct NoticeCategoryBadges: Decodable {
+    var friend: Int = 0
+    var group: Int = 0
+    var system: Int = 0
+    var total: Int = 0
+
+    private enum CodingKeys: String, CodingKey { case friend, group, system, total }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        friend = (try? c.decodeIfPresent(Int.self, forKey: .friend)) ?? 0
+        group = (try? c.decodeIfPresent(Int.self, forKey: .group)) ?? 0
+        system = (try? c.decodeIfPresent(Int.self, forKey: .system)) ?? 0
+        total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
+    }
+}
+
+struct NoticeCategoriesResponse: Decodable {
+    var badges = NoticeCategoryBadges()
+    var pendingJoinRequests: Int = 0
+    var pendingJoinRequestsManaged: Int = 0
+
+    private enum CodingKeys: String, CodingKey {
+        case badges, pendingJoinRequests, pendingJoinRequestsManaged
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
+        badges = (try? c.decodeIfPresent(NoticeCategoryBadges.self, forKey: .badges)) ?? NoticeCategoryBadges()
+        pendingJoinRequests = (try? c.decodeIfPresent(Int.self, forKey: .pendingJoinRequests)) ?? 0
+        pendingJoinRequestsManaged = (try? c.decodeIfPresent(Int.self, forKey: .pendingJoinRequestsManaged)) ?? 0
     }
 }
 

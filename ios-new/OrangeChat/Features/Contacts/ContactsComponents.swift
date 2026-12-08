@@ -1059,3 +1059,273 @@ struct OCGroupNumberBadge: View {
             .overlay(Capsule().stroke(tint.opacity(0.35), lineWidth: 0.8))
     }
 }
+
+// MARK: - 通知列表（群通知 / 系统通知共用）
+
+/// Android `NoticeRow`：38 圆角图标块 + 标题 + 未读圆点 + 时间 + 最多 3 行正文。
+/// 群通知页复用同一版式，仅额外显示「处理人」。
+struct OCNoticeRow: View {
+    let notice: Notice
+    var actorName: String = ""
+    let onTap: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(OCTheme.orangeSoft)
+                    Image(systemName: iconName)
+                        .font(OCFont.regular(20))
+                        .foregroundColor(OCTheme.orange)
+                }
+                .frame(width: 38, height: 38)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) {
+                        Text(notice.title.isEmpty ? "通知" : notice.title)
+                            .font(notice.isRead ? OCFont.regular(14) : OCFont.semibold(14))
+                            .foregroundColor(OCTheme.text)
+                            .lineLimit(1)
+                        if !notice.isRead {
+                            Circle()
+                                .fill(OCTheme.danger)
+                                .frame(width: 6, height: 6)
+                                .padding(.leading, 6)
+                        }
+                        Spacer(minLength: 8)
+                        Text(TimeText.list(notice.createdAt))
+                            .font(OCFont.regular(10))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+                    if !notice.body.isEmpty {
+                        Text(notice.body)
+                            .font(OCFont.regular(13))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineSpacing(6)
+                            .lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 4)
+                    }
+                    if !actorName.isEmpty {
+                        Text("处理人：\(actorName)")
+                            .font(OCFont.regular(11))
+                            .foregroundColor(OCTheme.secondaryText.opacity(0.8))
+                            .lineLimit(1)
+                            .padding(.top, 4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 5)
+    }
+
+    private var iconName: String {
+        switch notice.type {
+        case "friend_request": return "person.badge.plus"
+        case "group_invite": return "person.3.fill"
+        case "group_notice": return "megaphone.fill"
+        default: return "bell.fill"
+        }
+    }
+}
+
+/// Android `GroupNoticeRow`：左侧 40 圆形头像（优先操作人，其次群头像），
+/// 标题优先群名，正文最多 2 行，未读时标题加粗并带圆点。
+struct OCGroupNoticeRow: View {
+    let notice: Notice
+    var groupTitle: String = ""
+    var groupAvatar: String = ""
+    let onTap: () -> Void
+
+    private var actor: User? {
+        guard let actor = notice.actor, actor.id > 0 else { return nil }
+        return actor
+    }
+
+    private var title: String {
+        let group = groupTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !group.isEmpty { return group }
+        let own = notice.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return own.isEmpty ? "群聊通知" : own
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            if let actor {
+                OCAvatar(
+                    url: actor.avatar,
+                    size: 40,
+                    corner: 20,
+                    name: actor.displayName
+                )
+            } else if !groupAvatar.isEmpty || !groupTitle.isEmpty {
+                OCAvatar(
+                    url: groupAvatar,
+                    size: 40,
+                    corner: 20,
+                    name: title,
+                    isGroup: true
+                )
+            } else {
+                ZStack {
+                    Circle().fill(OCTheme.background)
+                    Image(systemName: "person.3.fill")
+                        .font(OCFont.regular(19))
+                        .foregroundColor(OCTheme.secondaryText)
+                }
+                .frame(width: 40, height: 40)
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
+                    Text(title)
+                        .font(notice.isRead ? OCFont.regular(14) : OCFont.semibold(14))
+                        .foregroundColor(OCTheme.text)
+                        .lineLimit(1)
+                    if !notice.isRead {
+                        Circle()
+                            .fill(OCTheme.danger)
+                            .frame(width: 6, height: 6)
+                            .padding(.leading, 6)
+                    }
+                    Spacer(minLength: 8)
+                    Text(TimeText.list(notice.createdAt))
+                        .font(OCFont.regular(10))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(1)
+                }
+                Text(notice.body)
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineSpacing(5)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 3)
+                if let actor, !actor.nickname.isEmpty {
+                    Text("处理人：\(actor.nickname)")
+                        .font(OCFont.regular(11))
+                        .foregroundColor(OCTheme.secondaryText.opacity(0.8))
+                        .lineLimit(1)
+                        .padding(.top, 4)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onTap)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+    }
+}
+
+/// Android `JoinRequestCard`：群名 + 人数角标，下面逐条申请人（头像 / 昵称 / 留言 / 拒绝 / 同意）。
+struct OCGroupJoinRequestCard: View {
+    let groupName: String
+    let requests: [GroupJoinRequest]
+    var busyRequestId: Int? = nil
+    let onApprove: (GroupJoinRequest) -> Void
+    let onReject: (GroupJoinRequest) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "person.badge.plus")
+                    .font(OCFont.regular(17))
+                    .foregroundColor(OCTheme.orange)
+                Text(groupName.isEmpty ? "群聊" : groupName)
+                    .font(OCFont.semibold(14))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                OCContactBadge(count: requests.count)
+            }
+            .padding(.bottom, 8)
+
+            ForEach(Array(requests.enumerated()), id: \.element.id) { index, request in
+                HStack(spacing: 9) {
+                    OCAvatar(
+                        url: request.user?.avatar,
+                        size: 36,
+                        corner: 10,
+                        name: request.displayName
+                    )
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(request.displayName)
+                            .font(OCFont.regular(13))
+                            .foregroundColor(OCTheme.text)
+                            .lineLimit(1)
+                        Text(request.message.isEmpty ? "申请加入群聊" : request.message)
+                            .font(OCFont.regular(11))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    OCSmallActionButton(
+                        title: "拒绝",
+                        filled: false,
+                        enabled: busyRequestId == nil
+                    ) {
+                        onReject(request)
+                    }
+                    OCSmallActionButton(
+                        title: "同意",
+                        enabled: busyRequestId == nil
+                    ) {
+                        onApprove(request)
+                    }
+                }
+                .padding(.vertical, 5)
+                if index != requests.count - 1 {
+                    OCRowDivider(inset: 0)
+                }
+            }
+        }
+        .padding(14)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+    }
+}
+
+/// 通知页顶部分类筛选胶囊：Android `FilterChip`（选中橙底白字，未选中白底）。
+struct OCNoticeFilterChip: View {
+    let title: String
+    var count: Int = 0
+    let selected: Bool
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(selected ? OCFont.semibold(12) : OCFont.regular(12))
+                    .foregroundColor(selected ? OCTheme.card : OCTheme.text)
+                if count > 0 {
+                    Text(count > 99 ? "99+" : "\(count)")
+                        .font(OCFont.regular(10))
+                        .foregroundColor(selected ? OCTheme.card.opacity(0.88) : OCTheme.secondaryText)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(selected ? OCTheme.orange : OCTheme.card)
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}

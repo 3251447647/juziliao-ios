@@ -159,6 +159,7 @@ enum Endpoints {
         static let groupsSearch = "/groups/search"
 
         static let notices = "/notices"
+        static let noticeCategories = "/notices/categories"
         static let noticesReadAll = "/notices/read-all"
 
         static let moments = "/moments"

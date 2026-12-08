@@ -7,6 +7,7 @@ import ImageIO
 /// 主卡圆角 22、64 圆形群头像、260 二维码、群号胶囊、保存 / 分享两个按钮。
 struct GroupQrView: View {
     @EnvironmentObject private var app: AppState
+    @Environment(\.dismiss) private var dismiss
 
     let groupId: Int
 
@@ -24,24 +25,27 @@ struct GroupQrView: View {
     private var hasPretty: Bool { group.hasPretty }
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("群二维码")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if let cardImage {
-                        ShareLink(
-                            item: Image(uiImage: cardImage),
-                            preview: SharePreview("\(group.displayName) 群二维码", image: Image(uiImage: cardImage))
-                        ) {
-                            Image(systemName: "square.and.arrow.up")
-                        }
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "群二维码", onBack: { dismiss() }) {
+                if let cardImage {
+                    ShareLink(
+                        item: Image(uiImage: cardImage),
+                        preview: SharePreview("\(group.displayName) 群二维码", image: Image(uiImage: cardImage))
+                    ) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(OCFont.regular(20))
+                            .foregroundColor(OCTheme.text)
+                            .frame(width: 44, height: 44)
                     }
                 }
             }
-            .task { await load() }
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
     }
 
     @ViewBuilder

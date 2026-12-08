@@ -74,30 +74,30 @@ struct GroupNoticeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
-            .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
-                let changed = GroupEvents.groupId(from: note)
-                guard changed == 0 || changed == groupId else { return }
-                Task { await load(force: true) }
-            }
-            .overlay {
-                if let previewImage {
-                    ZStack {
-                        Color.black.opacity(0.9)
-                            .ignoresSafeArea()
-                            .onTapGesture { self.previewImage = nil }
-                        AsyncImage(url: Endpoints.mediaURL(previewImage)) { phase in
-                            if let image = phase.image {
-                                image
-                                    .resizable()
-                                    .scaledToFit()
-                                    .padding(.horizontal, 12)
-                            } else {
-                                OCLoadingView()
-                            }
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupDataChanged)) { note in
+            let changed = GroupEvents.groupId(from: note)
+            guard changed == 0 || changed == groupId else { return }
+            Task { await load(force: true) }
+        }
+        .overlay {
+            if let previewImage {
+                ZStack {
+                    Color.black.opacity(0.9)
+                        .ignoresSafeArea()
+                        .onTapGesture { self.previewImage = nil }
+                    AsyncImage(url: Endpoints.mediaURL(previewImage)) { phase in
+                        if let image = phase.image {
+                            image
+                                .resizable()
+                                .scaledToFit()
+                                .padding(.horizontal, 12)
+                        } else {
+                            OCLoadingView()
                         }
                     }
                 }
             }
+        }
     }
 
     @ViewBuilder

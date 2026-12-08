@@ -30,13 +30,13 @@ struct InviteMembersView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            OCAppTopBar(title: "邀请成员", onBack: { dismiss() })
             header
             content
             bottomBar
         }
         .background(OCTheme.background)
-        .navigationTitle("邀请成员")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
     }

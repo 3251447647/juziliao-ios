@@ -174,8 +174,9 @@ struct ShareGroupSheet: View {
         .task {
             guard !loaded else { return }
             loaded = true
-            if let config: PublicConfigResponse = try? await APIClient.shared.get(Endpoints.Path.config) {
-                maxCount = min(max(config.groupShareMaxCount ?? 10, 1), 10)
+            if let config: PublicConfig = try? await APIClient.shared.get(Endpoints.Path.config),
+               config.groupShareMaxCount > 0 {
+                maxCount = min(max(config.groupShareMaxCount, 1), 50)
             }
         }
     }
@@ -364,17 +365,5 @@ struct GroupShareResponse: Decodable {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
         sent = (try? c.decodeIfPresent(Int.self, forKey: .sent)) ?? 0
         failed = (try? c.decodeIfPresent([Int].self, forKey: .failed)) ?? []
-    }
-}
-
-/// /config/public：顶层直接带 groupShareMaxCount（服务端 buildPublicConfig 把它放在第一层）。
-struct PublicConfigResponse: Decodable {
-    var groupShareMaxCount: Int?
-
-    private enum CodingKeys: String, CodingKey { case groupShareMaxCount }
-
-    init(from decoder: Decoder) throws {
-        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return }
-        groupShareMaxCount = (try? c.decodeIfPresent(Int.self, forKey: .groupShareMaxCount)) ?? nil
     }
 }

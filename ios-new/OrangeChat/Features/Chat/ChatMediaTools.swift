@@ -35,15 +35,15 @@ enum ChatVideoMeta {
 
     static func read(fileURL: URL) async -> VideoInfo? {
         let asset = AVURLAsset(url: fileURL)
-        let stored: Int
+        let rawSeconds: Double
         do {
             let duration = try await asset.load(.duration)
-            stored = Int(CMTimeGetSeconds(duration).rounded())
+            rawSeconds = CMTimeGetSeconds(duration)
         } catch {
             return nil
         }
-        // 时长四舍五入到秒，并保底 1 秒（服务端 duration 单位是秒）。
-        let seconds: Int = max(1, stored)
+        guard rawSeconds.isFinite, rawSeconds >= 0 else { return nil }
+        let seconds = max(1, Int(rawSeconds.rounded()))
         var width = 0
         var height = 0
         if let tracks = try? await asset.loadTracks(withMediaType: .video), let track = tracks.first {

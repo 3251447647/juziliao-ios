@@ -86,18 +86,21 @@ struct OCTopMenuItem: Identifiable {
     let title: String
     let symbol: String
     let tint: Color
+    var danger: Bool = false
     let action: () -> Void
 
     init(
         title: String,
         symbol: String,
         tint: Color = OCTheme.orange,
+        danger: Bool = false,
         action: @escaping () -> Void
     ) {
         self.id = title
         self.title = title
         self.symbol = symbol
         self.tint = tint
+        self.danger = danger
         self.action = action
     }
 }
@@ -165,7 +168,7 @@ struct OCTopMenuOverlay: View {
                                 .frame(width: 20)
                             Text(item.title)
                                 .font(OCFont.regular(15))
-                                .foregroundColor(OCTheme.text)
+                                .foregroundColor(item.danger ? OCTheme.danger : OCTheme.text)
                                 .lineLimit(1)
                             Spacer(minLength: 18)
                         }

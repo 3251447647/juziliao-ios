@@ -21,13 +21,9 @@ struct ContactsView: View {
 
     private let tabTitles = ["分组", "好友", "群聊"]
 
-    private var unreadGroupNotices: Int {
-        app.notices.filter { $0.type == "group" && !$0.isRead }.count
-    }
+    private var unreadGroupNotices: Int { app.unreadGroupNotices }
 
-    private var unreadSystemNotices: Int {
-        app.notices.filter { $0.type != "friend" && $0.type != "group" && !$0.isRead }.count
-    }
+    private var unreadSystemNotices: Int { app.unreadSystemNotices }
 
     private var groupChats: [Conversation] {
         app.conversations.filter { $0.isGroup && !$0.isBanned }
@@ -170,7 +166,7 @@ struct ContactsView: View {
 
             OCRowDivider(inset: 60)
             NavigationLink {
-                NoticesView(type: "group", title: "群通知")
+                GroupNoticesView()
             } label: {
                 OCContactEntryRow(icon: "bell.badge", title: "群通知") {
                     OCContactBadge(count: unreadGroupNotices)
@@ -180,7 +176,7 @@ struct ContactsView: View {
 
             OCRowDivider(inset: 60)
             NavigationLink {
-                NoticesView(type: "system", title: "系统通知")
+                SystemNoticesView()
             } label: {
                 OCContactEntryRow(icon: "megaphone", title: "系统通知") {
                     OCContactBadge(count: unreadSystemNotices)
@@ -447,6 +443,7 @@ struct ContactsView: View {
         await app.refreshFriends()
         await app.refreshRequests()
         await app.refreshNotices()
+        await app.refreshNoticeBadges()
         await app.refreshConversations()
         do {
             contactGroups = try await GroupService.contactGroups()

@@ -28,12 +28,15 @@ struct GroupEditView: View {
     private var isOwner: Bool { GroupAccess.isOwner(detail, meId: meId) }
 
     var body: some View {
-        content
-            .background(OCTheme.background)
-            .navigationTitle("编辑群资料")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
-            .task { await load() }
+        VStack(spacing: 0) {
+            OCAppTopBar(title: "编辑群资料", onBack: { dismiss() })
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(OCTheme.background)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
             .onChange(of: pickedItem) { _ in
                 uploadAvatar()
             }

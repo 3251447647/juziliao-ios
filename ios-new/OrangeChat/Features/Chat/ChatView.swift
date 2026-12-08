@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import UIKit
 import PhotosUI
+import UniformTypeIdentifiers
 
 // MARK: - 行模型
 
@@ -52,7 +53,6 @@ struct ChatView: View {
     @State private var lastSentFailed = false
     @State private var voiceMode = false
     @State private var scrollTarget: String?
-    @State private var previewImage: ChatImageTarget?
     @State private var didLoad = false
 
     @State private var replyTarget: Message?
@@ -63,11 +63,9 @@ struct ChatView: View {
     @State private var reportReason = ""
 
     @State private var modal: ChatModal?
+    @State private var fullScreen: ChatFullScreenTarget?
     @State private var showAvatarProfile = false
     @State private var avatarProfileTarget: ChatAvatarProfile?
-    @State private var showPinnedList = false
-    @State private var callPayload: CallPayload?
-    @State private var groupCall: ChatGroupCall?
     @State private var callTitle: String = ""
     @State private var callMode: String = "video"
     @State private var calling = false
@@ -78,9 +76,6 @@ struct ChatView: View {
     @State private var emojiTab: Int = 0
     @State private var stickers: [Sticker] = []
     @State private var stickersLoading = false
-    @State private var showCamera = false
-    @State private var moneySheet: MoneyComposerKind?
-    @State private var previewVideo: ChatImageTarget?
     @State private var groupMembers: [MoneyReceiver] = []
     @State private var isAtBottom = true
 
@@ -150,33 +145,8 @@ struct ChatView: View {
                 }
             }
         }
-        .fullScreenCover(item: $callPayload) { payload in
-            WebCallView(
-                sfu: payload.sfu ?? SfuJoin(),
-                title: callTitle,
-                mode: callMode,
-                onEnded: {
-                    Task {
-                        if payload.call.id > 0 {
-                            try? await CallService.end(callId: payload.call.id)
-                        }
-                    }
-                }
-            )
-        }
-        .fullScreenCover(item: $groupCall) { entry in
-            WebCallView(
-                sfu: entry.sfu,
-                title: entry.title,
-                mode: "audio",
-                onEnded: {
-                    Task {
-                        if let groupId = conversation?.groupId, groupId > 0 {
-                            try? await CallService.endGroupCall(groupId: groupId)
-                        }
-                    }
-                }
-            )
+        .fullScreenCover(item: $fullScreen) { target in
+            fullScreenContent(target)
         }
         .task { await handleAppear() }
         .onChange(of: app.latestMessage?.id) { _ in handleRealtime() }
@@ -218,36 +188,6 @@ struct ChatView: View {
                   let target = info["conversationId"] as? Int, target == conversationId else { return }
             dismiss()
         }
-        .fullScreenCover(item: $previewImage) { target in
-            ChatImageViewer(url: target.url)
-        }
-        .fullScreenCover(item: $previewVideo) { target in
-            VideoPlayerView(url: target.url.absoluteString, title: "视频")
-        }
-        .fullScreenCover(isPresented: $showCamera) {
-            ChatCameraPicker(
-                onImage: { image in
-                    Task { await sendCameraImage(image) }
-                }
-            )
-            .ignoresSafeArea()
-        }
-        .sheet(item: $moneySheet) { kind in
-            ChatMoneySheet(
-                kind: kind,
-                conversationId: conversationId,
-                isGroup: isGroup,
-                peerId: conversation?.peerId ?? 0,
-                peerName: conversation?.displayTitle ?? "",
-                myUserId: meId,
-                coins: app.me?.coinBalance ?? 0,
-                hasPaymentPassword: app.me?.hasPaymentPasswordSet ?? false,
-                receivers: moneyReceivers,
-                onSent: { message in
-                    mergeMessage(message)
-                }
-            )
-        }
         .sheet(item: $modal) { item in
             modalContent(item)
         }
@@ -255,9 +195,6 @@ struct ChatView: View {
             if let target = avatarProfileTarget {
                 UserProfileView(userId: target.id, groupId: target.groupId)
             }
-        }
-        .sheet(isPresented: $showPinnedList) {
-            pinnedListSheet
         }
         .confirmationDialog(
             Text(actionTitle),
@@ -324,11 +261,12 @@ struct ChatView: View {
                     try? await CallService.endGroupCall(groupId: groupId)
                     return
                 }
-                groupCall = ChatGroupCall(
+                fullScreen = .groupCall(GroupCallTarget(
                     id: payload.meeting.id,
+                    groupId: groupId,
                     sfu: sfu,
                     title: conversation?.displayTitle ?? "群通话"
-                )
+                ))
             } catch {
                 app.showToast((error as? APIClientError)?.message ?? "发起群通话失败")
             }
@@ -349,7 +287,7 @@ struct ChatView: View {
                     try? await CallService.end(callId: payload.call.id)
                     return
                 }
-                callPayload = payload
+                fullScreen = .call(payload)
             } catch {
                 app.showToast((error as? APIClientError)?.message ?? "发起通话失败")
             }
@@ -438,7 +376,7 @@ struct ChatView: View {
     private var pinnedBar: some View {
         HStack(spacing: 0) {
             Button {
-                showPinnedList = true
+                modal = .pinned
             } label: {
                 HStack(spacing: 0) {
                     Image(systemName: "pin.fill")
@@ -601,10 +539,10 @@ struct ChatView: View {
                     isPlayingVoice: audio.playingId == message.id,
                     readLabel: readLabel(for: message),
                     onImageTap: { url in
-                        previewImage = ChatImageTarget(id: url.absoluteString, url: url)
+                        fullScreen = .image(ChatImageTarget(id: url.absoluteString, url: url))
                     },
                     onVideoTap: { url in
-                        previewVideo = ChatImageTarget(id: url.absoluteString, url: url)
+                        fullScreen = .video(ChatImageTarget(id: url.absoluteString, url: url))
                     },
                     onCardTap: {
                         if let card = row.card {
@@ -1065,7 +1003,7 @@ struct ChatView: View {
             ("camera", "拍摄", {
                 inputPanel = .none
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    showCamera = true
+                    fullScreen = .camera
                 } else {
                     app.showToast("当前设备没有可用摄像头，已打开相册")
                     showPhotoPicker = true
@@ -1124,9 +1062,13 @@ struct ChatView: View {
             app.showToast("该群已被封禁，暂不能发送消息")
             return
         }
-        moneySheet = kind
         if isGroup && groupMembers.isEmpty {
-            Task { await loadMoneyMembers() }
+            Task {
+                await loadMoneyMembers()
+                modal = .money(kind)
+            }
+        } else {
+            modal = .money(kind)
         }
     }
 
@@ -1931,6 +1873,69 @@ struct ChatView: View {
                 card: target.card,
                 myUserId: meId
             )
+        case .money(let kind):
+            ChatMoneySheet(
+                kind: kind,
+                conversationId: conversationId,
+                isGroup: isGroup,
+                peerId: conversation?.peerId ?? 0,
+                peerName: conversation?.displayTitle ?? "",
+                myUserId: meId,
+                coins: app.me?.coinBalance ?? 0,
+                hasPaymentPassword: app.me?.hasPaymentPasswordSet ?? false,
+                receivers: moneyReceivers,
+                onSent: { message in
+                    mergeMessage(message)
+                }
+            )
+        case .pinned:
+            pinnedListSheet
+        }
+    }
+
+    // MARK: 全屏页
+
+    @ViewBuilder
+    private func fullScreenContent(_ target: ChatFullScreenTarget) -> some View {
+        switch target {
+        case .image(let item):
+            ChatImageViewer(url: item.url)
+        case .video(let item):
+            VideoPlayerView(url: item.url.absoluteString, title: "视频")
+        case .camera:
+            ChatCameraPicker(
+                onImage: { image in
+                    Task { await sendCameraImage(image) }
+                }
+            )
+            .ignoresSafeArea()
+        case .call(let payload):
+            WebCallView(
+                sfu: payload.sfu ?? SfuJoin(),
+                title: callTitle,
+                mode: callMode,
+                onEnded: {
+                    Task {
+                        if payload.call.id > 0 {
+                            try? await CallService.end(callId: payload.call.id)
+                        }
+                    }
+                }
+            )
+        case .groupCall(let entry):
+            WebCallView(
+                sfu: entry.sfu,
+                title: entry.title,
+                mode: "audio",
+                onEnded: {
+                    let groupId = entry.groupId
+                    Task {
+                        if groupId > 0 {
+                            try? await CallService.endGroupCall(groupId: groupId)
+                        }
+                    }
+                }
+            )
         }
     }
 
@@ -1940,7 +1945,7 @@ struct ChatView: View {
             List {
                 ForEach(pinnedMessages) { message in
                     Button {
-                        showPinnedList = false
+                        modal = nil
                         reveal(message)
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -1966,11 +1971,11 @@ struct ChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("关闭") { showPinnedList = false }
+                    Button("关闭") { modal = nil }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("取消全部") {
-                        showPinnedList = false
+                        modal = nil
                         Task { await unpinAll() }
                     }
                     .foregroundColor(OCTheme.danger)
@@ -2113,11 +2118,6 @@ private struct ChatSystemLine: View {
 
 // MARK: - 弹层路由
 
-private struct ChatGroupCall: Identifiable {
-    let id: Int
-    let sfu: SfuJoin
-    let title: String
-}
 
 private enum ChatInputPanel: Equatable {
     case none
@@ -2160,6 +2160,8 @@ private let chatComposerEmojis: [String] = [
 private enum ChatModal: Identifiable {
     case forward([Message])
     case card(ChatCardTarget)
+    case money(MoneyComposerKind)
+    case pinned
 
     var id: String {
         switch self {
@@ -2167,8 +2169,38 @@ private enum ChatModal: Identifiable {
             return "forward-" + list.map { String($0.id) }.joined(separator: "-")
         case .card(let target):
             return "card-\(target.id)"
+        case .money(let kind):
+            return "money-\(kind.rawValue)"
+        case .pinned:
+            return "pinned"
         }
     }
+}
+
+/// 全屏页（图片/视频查看、相机、通话）：同一视图只能挂一个 fullScreenCover，统一路由。
+private enum ChatFullScreenTarget: Identifiable {
+    case image(ChatImageTarget)
+    case video(ChatImageTarget)
+    case camera
+    case call(CallPayload)
+    case groupCall(GroupCallTarget)
+
+    var id: String {
+        switch self {
+        case .image(let item): return "image-\(item.id)"
+        case .video(let item): return "video-\(item.id)"
+        case .camera: return "camera"
+        case .call(let payload): return "call-\(payload.call.id)"
+        case .groupCall(let entry): return "groupcall-\(entry.id)"
+        }
+    }
+}
+
+private struct GroupCallTarget: Identifiable {
+    let id: Int
+    let groupId: Int
+    let sfu: SfuJoin
+    let title: String
 }
 
 private enum ChatAlert: Identifiable {

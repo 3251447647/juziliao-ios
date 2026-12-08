@@ -112,7 +112,7 @@ struct GroupProfileView: View {
             OCTopMenuItem(title: "分享群聊", symbol: "square.and.arrow.up", tint: OCTheme.orange) {
                 showShare = true
             },
-            OCTopMenuItem(title: "举报", symbol: "exclamationmark.triangle", tint: OCTheme.danger) {
+            OCTopMenuItem(title: "举报", symbol: "exclamationmark.triangle", tint: OCTheme.danger, danger: true) {
                 showReport = true
             }
         ]
