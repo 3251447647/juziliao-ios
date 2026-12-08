@@ -236,7 +236,7 @@ struct ContactsView: View {
     }
 
     private var groupsTab: some View {
-        Group {
+        SwiftUI.Group {
             if loading && app.friends.isEmpty && contactGroups.isEmpty {
                 OCLoadingView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
