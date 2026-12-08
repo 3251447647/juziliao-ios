@@ -43,8 +43,8 @@ struct PermissionsPrivacyView: View {
                     tint: OCTheme.orange,
                     background: OCTheme.orangeSoft,
                     title: "权限管理",
-                    subtitle: { Text("相机、相册、麦克风、通知") },
-                    iconSize: 19
+                    iconSize: 19,
+                    subtitle: { Text("相机、相册、麦克风、通知") }
                 ) {
                     PermissionsManagementView()
                 }
