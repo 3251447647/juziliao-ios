@@ -88,7 +88,7 @@ struct GroupSearchView: View {
                 title: "没有找到相关群聊",
                 hint: "试试完整的群名称或群号"
             )
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else {
             resultList
         }
@@ -103,6 +103,7 @@ struct GroupSearchView: View {
                         title: "还没有加入群聊",
                         hint: "在上方输入群名称或群号搜索"
                     )
+                    .frame(maxWidth: .infinity)
                     .padding(.top, 40)
                 } else {
                     OCListHeaderRow(title: "我加入的群聊（\(myGroups.count)）")

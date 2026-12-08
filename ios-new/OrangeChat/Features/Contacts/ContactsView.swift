@@ -1,7 +1,9 @@
 import SwiftUI
 
-/// 通讯录：搜索入口 + 新朋友 / 群通知 / 系统通知 + 分组 / 好友 / 群聊 三个分段。
-/// 版式对齐 `ContactsScreen.kt`：搜索行 36、入口行 34 图标块、分段高 42 带橙色下划线。
+/// 通讯录：顶部搜索 + 新朋友 / 群通知 / 系统通知 + 分组 / 好友 / 群聊 三个分段。
+/// 结构对齐 `ContactsScreen.kt`：
+/// Column( 搜索行 → 入口区 → 分段 Tab → weight(1) 内容区 )，
+/// 只有下面的列表区滚动，搜索/入口/Tab 固定在顶部。
 struct ContactsView: View {
     @EnvironmentObject private var app: AppState
 
@@ -14,6 +16,7 @@ struct ContactsView: View {
     @State private var showCreateDialog = false
     @State private var showRenameDialog = false
     @State private var showDeleteDialog = false
+    @State private var menuGroup: ContactGroup?
     @State private var busy = false
 
     private let tabTitles = ["分组", "好友", "群聊"]
@@ -56,25 +59,14 @@ struct ContactsView: View {
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .trailing) {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        searchRow
-                        entries
-                        tabs
-                        content
-                    }
-                }
-                .background(OCTheme.card)
-                .refreshable { await reload() }
-
-                if tab == 1 && !sections.isEmpty {
-                    letterIndex(proxy: proxy)
-                        .padding(.trailing, 2)
-                }
-            }
+        // Android: Column(modifier = fillMaxSize().background(CardWhite))
+        VStack(spacing: 0) {
+            searchRow
+            entries
+            tabs
+            contentArea
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OCTheme.card)
         .navigationTitle("联系人")
         .navigationBarTitleDisplayMode(.inline)
@@ -229,10 +221,10 @@ struct ContactsView: View {
         }
     }
 
-    // MARK: 内容
+    // MARK: 内容区（Android: Box(weight(1f))）
 
     @ViewBuilder
-    private var content: some View {
+    private var contentArea: some View {
         switch tab {
         case 0:
             groupsTab
@@ -244,146 +236,198 @@ struct ContactsView: View {
     }
 
     private var groupsTab: some View {
-        VStack(spacing: 0) {
-            OCListHeaderRow(
-                title: "我的分组（\(contactGroups.count)）",
-                actionTitle: "新建分组",
-                action: {
-                    creating = false
-                    showCreateDialog = true
-                }
-            )
-
-            NavigationLink {
-                ContactGroupDetailView(groupId: nil)
-            } label: {
-                OCContactGroupRow(
-                    title: "我的好友",
-                    countText: "\(app.friends.count)人",
-                    icon: "person.2"
-                )
-            }
-            .buttonStyle(.plain)
-            OCRowDivider(inset: 68)
-
-            if contactGroups.isEmpty {
-                Text("还没有自定义分组，点上方「新建分组」按关系归类好友")
-                    .font(OCFont.regular(12))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 14)
-            } else {
-                ForEach(contactGroups) { group in
-                    HStack(spacing: 0) {
-                        NavigationLink {
-                            ContactGroupDetailView(groupId: group.id, initialName: group.name)
-                        } label: {
-                            OCContactGroupRow(
-                                title: group.displayName,
-                                countText: "\(group.memberIds.count)人",
-                                icon: "folder.fill",
-                                showsChevron: false
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            menuGroup = group
-                        } label: {
-                            Image(systemName: "ellipsis")
-                                .font(OCFont.semibold(18))
-                                .foregroundColor(OCTheme.secondaryText)
-                                .frame(width: 34, height: 34)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.trailing, 8)
+        Group {
+            if loading && app.friends.isEmpty && contactGroups.isEmpty {
+                OCLoadingView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if app.friendsError != nil, app.friends.isEmpty && contactGroups.isEmpty {
+                OCErrorView(message: app.friendsError ?? "加载失败") {
+                    Task {
+                        loading = true
+                        await reload()
+                        loading = false
                     }
-                    OCRowDivider(inset: 68)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                groupsScroll
             }
-
-            Color.clear.frame(height: 16)
         }
     }
 
-    @State private var menuGroup: ContactGroup?
+    private var groupsScroll: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                OCListHeaderRow(
+                    title: "我的分组（\(contactGroups.count)）",
+                    actionTitle: "新建分组",
+                    action: {
+                        creating = false
+                        showCreateDialog = true
+                    }
+                )
 
-    private var friendsTab: some View {
-        VStack(spacing: 0) {
-            if loading && app.friends.isEmpty {
-                OCLoadingView()
-                    .padding(.vertical, 40)
-            } else if app.friends.isEmpty {
-                OCEmptyHintLink(icon: "person.2", title: "还没有好友", actionTitle: "添加好友") {
-                    AddFriendView()
+                NavigationLink {
+                    ContactGroupDetailView(groupId: nil)
+                } label: {
+                    OCContactGroupRow(
+                        title: "我的好友",
+                        countText: "\(app.friends.count)人",
+                        icon: "person.2"
+                    )
                 }
-            } else {
-                ForEach(sections, id: \.letter) { section in
-                    OCLetterHeader(letter: section.letter)
-                        .id("letter-\(section.letter)")
-                    ForEach(section.friends) { friend in
-                        NavigationLink {
-                            UserProfileView(userId: friend.user.id)
-                        } label: {
-                            OCFriendRow(user: friend.user, name: friend.displayName)
+                .buttonStyle(.plain)
+                OCRowDivider(inset: 68)
+
+                if contactGroups.isEmpty {
+                    Text("还没有自定义分组，点右上角「新建分组」按关系归类好友")
+                        .font(OCFont.regular(12))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 14)
+                } else {
+                    ForEach(contactGroups) { group in
+                        HStack(spacing: 0) {
+                            NavigationLink {
+                                ContactGroupDetailView(groupId: group.id, initialName: group.name)
+                            } label: {
+                                OCContactGroupRow(
+                                    title: group.displayName,
+                                    countText: "\(group.memberIds.count)人",
+                                    icon: "folder.fill",
+                                    showsChevron: false,
+                                    trailing: 0
+                                )
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                menuGroup = group
+                            } label: {
+                                Image(systemName: "ellipsis")
+                                    .font(OCFont.regular(18))
+                                    .foregroundColor(OCTheme.secondaryText)
+                                    .frame(width: 34, height: 34)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.trailing, 8)
                         }
-                        .buttonStyle(.plain)
-                        .id("friend-\(friend.user.id)")
-                        OCRowDivider(inset: 76)
+                        OCRowDivider(inset: 68)
                     }
                 }
-                Color.clear.frame(height: 12)
+
+                Color.clear.frame(height: 16)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .refreshable { await reload() }
+    }
+
+    private var friendsTab: some View {
+        ScrollViewReader { proxy in
+            ZStack(alignment: .trailing) {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        if loading && app.friends.isEmpty {
+                            OCLoadingView()
+                                .padding(.vertical, 40)
+                        } else if let errorText = app.friendsError, app.friends.isEmpty {
+                            OCErrorView(message: errorText) {
+                                Task {
+                                    loading = true
+                                    await reload()
+                                    loading = false
+                                }
+                            }
+                            .padding(.vertical, 20)
+                        } else if app.friends.isEmpty {
+                            OCEmptyHintLink(icon: "person.2", title: "还没有好友", actionTitle: "添加好友") {
+                                AddFriendView()
+                            }
+                        } else {
+                            ForEach(sections, id: \.letter) { section in
+                                OCLetterHeader(letter: section.letter)
+                                    .id("letter-\(section.letter)")
+                                ForEach(section.friends) { friend in
+                                    VStack(spacing: 0) {
+                                        NavigationLink {
+                                            UserProfileView(userId: friend.user.id)
+                                        } label: {
+                                            OCFriendRow(user: friend.user, name: friend.displayName)
+                                        }
+                                        .buttonStyle(.plain)
+                                        OCRowDivider(inset: 76)
+                                    }
+                                    .id("friend-\(friend.user.id)")
+                                }
+                            }
+                            Color.clear.frame(height: 12)
+                        }
+                    }
+                }
+                .refreshable { await reload() }
+
+                if !sections.isEmpty {
+                    letterIndex(proxy: proxy)
+                        .padding(.trailing, 2)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var groupsChatTab: some View {
-        VStack(spacing: 0) {
-            if groupChats.isEmpty {
-                OCEmptyHintLink(icon: "person.3", title: "还没有群聊", actionTitle: "创建群聊") {
-                    CreateGroupView()
-                }
-            } else {
-                HStack(spacing: 0) {
-                    Text("我的群聊（\(groupChats.count)）")
-                        .font(OCFont.regular(12))
-                        .foregroundColor(OCTheme.secondaryText)
-                    Spacer(minLength: 8)
-                    NavigationLink {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                if groupChats.isEmpty {
+                    OCEmptyHintLink(icon: "person.3", title: "还没有群聊", actionTitle: "创建群聊") {
                         CreateGroupView()
-                    } label: {
-                        HStack(spacing: 2) {
-                            Image(systemName: "plus")
-                                .font(OCFont.regular(14))
-                            Text("创建")
-                                .font(OCFont.regular(12))
+                    }
+                } else {
+                    HStack(spacing: 0) {
+                        Text("我的群聊（\(groupChats.count)）")
+                            .font(OCFont.regular(12))
+                            .foregroundColor(OCTheme.secondaryText)
+                        Spacer(minLength: 8)
+                        NavigationLink {
+                            CreateGroupView()
+                        } label: {
+                            HStack(spacing: 2) {
+                                Image(systemName: "plus")
+                                    .font(OCFont.regular(14))
+                                Text("创建")
+                                    .font(OCFont.regular(12))
+                            }
+                            .foregroundColor(OCTheme.orange)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .contentShape(Rectangle())
                         }
-                        .foregroundColor(OCTheme.orange)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, 10)
-                .padding(.top, 10)
-                .padding(.bottom, 4)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 10)
+                    .padding(.top, 10)
+                    .padding(.bottom, 4)
 
-                ForEach(groupChats) { conversation in
-                    NavigationLink {
-                        ConversationEntryView(conversation: conversation)
-                    } label: {
-                        OCGroupChatRow(conversation: conversation)
+                    ForEach(groupChats) { conversation in
+                        VStack(spacing: 0) {
+                            NavigationLink {
+                                ConversationEntryView(conversation: conversation)
+                            } label: {
+                                OCGroupChatRow(conversation: conversation)
+                            }
+                            .buttonStyle(.plain)
+                            OCRowDivider(inset: 76)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    OCRowDivider(inset: 76)
+                    Color.clear.frame(height: 12)
                 }
-                Color.clear.frame(height: 12)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private func letterIndex(proxy: ScrollViewProxy) -> some View {

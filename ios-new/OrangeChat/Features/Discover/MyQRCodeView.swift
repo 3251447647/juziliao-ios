@@ -24,19 +24,7 @@ struct MyQRCodeView: View {
                     card(user)
                         .padding(.top, 22)
 
-                    Button(action: save) {
-                        Text(saving ? "保存中…" : "保存名片")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(OCTheme.card)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 46)
-                            .background(OCTheme.orange)
-                            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(saving)
-                    .padding(.top, 16)
-
+                    saveButton
                     Text("橘子 ID：\(user.orangeNumber)")
                         .font(.system(size: 12))
                         .foregroundColor(OCTheme.orange)
@@ -68,6 +56,22 @@ struct MyQRCodeView: View {
         }
     }
 
+    /// Android：整宽橙色按钮、高 46、圆角 15、15 SemiBold 白字。
+    private var saveButton: some View {
+        Button(action: save) {
+            Text(saving ? "保存中…" : "保存名片")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 46)
+                .background(OCTheme.orange)
+                .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(saving)
+        .padding(.top, 16)
+    }
+
     private func card(_ user: User) -> some View {
         VStack(spacing: 0) {
             OCAvatar(
@@ -87,13 +91,10 @@ struct MyQRCodeView: View {
             if user.effectiveVipLevel > 0 || user.isPretty {
                 HStack(spacing: 4) {
                     if user.effectiveVipLevel > 0 {
-                        OCTag(text: app.vipName(for: user.effectiveVipLevel))
+                        OCVipBadge(level: user.effectiveVipLevel)
                     }
                     if user.isPretty {
-                        OCTag(
-                            text: user.orangeNumber.isEmpty ? "靓号" : user.orangeNumber,
-                            colors: OCTheme.avatarGradientColors + [OCTheme.prettySolid]
-                        )
+                        OCCompactPrettyBadge(number: user.orangeNumber)
                     }
                 }
                 .padding(.top, 5)

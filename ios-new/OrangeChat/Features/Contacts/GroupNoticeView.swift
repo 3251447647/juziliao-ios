@@ -87,6 +87,7 @@ struct GroupNoticeView: View {
     private var content: some View {
         if loading && detail == nil {
             OCLoadingView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if detail == nil {
             OCErrorView(message: errorText ?? "群公告加载失败") {
                 Task { await load(force: true) }

@@ -68,6 +68,7 @@ struct MemberManageView: View {
     private var content: some View {
         if loading && detail == nil {
             OCLoadingView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if detail == nil {
             OCErrorView(message: errorText ?? "群成员加载失败") {
                 Task { await load(force: true) }
@@ -83,8 +84,9 @@ struct MemberManageView: View {
                     .multilineTextAlignment(.center)
                     .padding(.top, 6)
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
-            .padding(.top, 40)
+            .padding(.vertical, 40)
             .frame(maxHeight: .infinity, alignment: .top)
         } else {
             memberScroll
@@ -254,6 +256,7 @@ struct MemberManageView: View {
     }
 
     private func memberRow(_ member: GroupMember) -> some View {
+        // Android `MemberRow`：Row(14/9) → 42 圆形头像 → 10 → 文本列(weight) → 16 箭头。
         HStack(spacing: 10) {
             OCAvatar(
                 url: member.user.avatar,
@@ -263,7 +266,7 @@ struct MemberManageView: View {
                 vipLevel: member.user.effectiveVipLevel,
                 pretty: member.user.isPretty
             )
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
                     Text(member.displayName)
                         .font(OCFont.medium(14.5))
@@ -279,6 +282,7 @@ struct MemberManageView: View {
                             .font(OCFont.regular(10))
                             .foregroundColor(OCTheme.secondaryText)
                     }
+                    Spacer(minLength: 0)
                 }
                 HStack(spacing: 4) {
                     Text(roleText(member))
@@ -290,9 +294,11 @@ struct MemberManageView: View {
                             .font(OCFont.regular(11))
                             .foregroundColor(OCTheme.danger)
                     }
+                    Spacer(minLength: 0)
                 }
+                .padding(.top, 2)
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "chevron.right")
                 .font(OCFont.regular(16))
                 .foregroundColor(OCTheme.secondaryText)

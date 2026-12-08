@@ -93,6 +93,7 @@ struct ContactGroupManageView: View {
     private var content: some View {
         if loading && !loaded {
             OCLoadingView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if groups.isEmpty {
             OCContactsEmpty(
                 icon: "folder",
@@ -105,6 +106,7 @@ struct ContactGroupManageView: View {
                     showNameDialog = true
                 }
             )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else {
             groupList
         }

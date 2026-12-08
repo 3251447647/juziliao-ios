@@ -182,7 +182,7 @@ struct ChatMessageRow: View {
         )
     }
 
-    /// 气泡列：群聊昵称在上（下方 2），已读标签在下（上方 3、右侧 4），最大宽 280。
+    /// 气泡列：群聊昵称在上（下 2），气泡后紧跟已读标签（上 3、右 4，10sp），与 Android `MessageItem` 一致。
     private var bodyColumn: some View {
         VStack(alignment: isMine ? .trailing : .leading, spacing: 0) {
             if showName {
@@ -190,16 +190,16 @@ struct ChatMessageRow: View {
                     .padding(.bottom, 2)
             }
             content
+                .frame(maxWidth: 280, alignment: isMine ? .trailing : .leading)
                 .allowsHitTesting(!selecting)
             if let readLabel {
                 Text(readLabel)
-                    .font(OCFont.labelSmall)
+                    .font(.system(size: 10))
                     .foregroundColor(OCTheme.secondaryText)
                     .padding(.top, 3)
                     .padding(.trailing, 4)
             }
         }
-        .frame(maxWidth: 280, alignment: isMine ? .trailing : .leading)
     }
 
     /// 群聊对方昵称：11sp，会员/靓号配色优先、否则 TextSecondary；后接角色角标与徽章。

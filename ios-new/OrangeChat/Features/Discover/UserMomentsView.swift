@@ -47,10 +47,10 @@ struct UserMomentsView: View {
                 hero
                 content
             }
-            .padding(.bottom, 16)
+            .padding(.bottom, 10)
         }
         .background(OCTheme.background)
-        .navigationTitle(isMine ? "我的朋友圈" : "\(displayName)的朋友圈")
+        .navigationTitle(isMine ? "我的动态" : "\(displayName) 的动态")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .refreshable { await loadFirstPage() }
@@ -172,6 +172,7 @@ struct UserMomentsView: View {
                         isMine: moment.user?.id == app.me?.id,
                         showsAuthorLink: false,
                         myId: app.me?.id ?? 0,
+                        compact: true,
                         onReply: { _ in commentTarget = moment },
                         onDeleteComment: { _ in commentTarget = moment },
                         onLike: { toggleLike(moment) },
@@ -189,11 +190,17 @@ struct UserMomentsView: View {
                     }
                 }
             }
-            if hasMore {
-                OCLoadingView(text: loadingMore ? "正在加载更多…" : "上拉加载更多")
+            if hasMore || loadingMore {
+                OCLoadingView(text: "加载中…")
                     .onAppear {
                         Task { await loadMore() }
                     }
+            } else {
+                Text("没有更多了")
+                    .font(OCFont.captionSmall)
+                    .foregroundColor(OCTheme.secondaryText.opacity(0.8))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
             }
         }
     }

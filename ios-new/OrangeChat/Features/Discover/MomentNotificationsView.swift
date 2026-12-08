@@ -36,17 +36,17 @@ struct MomentNotificationsView: View {
     private var content: some View {
         if loading && items.isEmpty {
             OCLoadingView(text: "正在加载互动消息…")
-                .padding(.top, 40)
+                .padding(.vertical, 24)
         } else if let errorText, items.isEmpty {
             OCErrorView(message: errorText, retry: { Task { await loadFirstPage() } })
-                .padding(.top, 30)
+                .padding(.vertical, 24)
         } else if items.isEmpty {
             OCEmptyState(
                 icon: "bell",
                 title: "还没有新的互动",
                 subtitle: "好友点赞或评论你的动态后会出现在这里"
             )
-            .padding(.top, 20)
+            .padding(.vertical, 24)
         } else {
             ForEach(items) { item in
                 notificationRow(item)
@@ -56,8 +56,8 @@ struct MomentNotificationsView: View {
                         }
                     }
             }
-            if hasMore {
-                OCLoadingView(text: loadingMore ? "正在加载更多…" : "上拉加载更多")
+            if hasMore || loadingMore {
+                OCLoadingView(text: "加载中…")
                     .onAppear {
                         Task { await loadMore() }
                     }
@@ -128,8 +128,13 @@ struct MomentNotificationsView: View {
                     pretty: item.actor?.prettyId ?? false
                 )
                 .lineLimit(1)
-            if (item.actor?.vipLevel ?? 0) > 0 {
-                OCTag(text: "VIP\(item.actor?.vipLevel ?? 0)")
+            if (item.actor?.vipLevel ?? 0) > 0 || (item.actor?.prettyId ?? false) {
+                if (item.actor?.vipLevel ?? 0) > 0 {
+                    OCVipBadge(level: item.actor?.vipLevel ?? 0)
+                }
+                if item.actor?.prettyId ?? false {
+                    OCCompactPrettyBadge(number: item.actor?.orangeId ?? "")
+                }
             }
             Spacer(minLength: 5)
             if !item.read {

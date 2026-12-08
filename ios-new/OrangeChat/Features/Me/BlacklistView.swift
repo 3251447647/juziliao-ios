@@ -1,6 +1,9 @@
 import SwiftUI
 
-/// 黑名单管理：GET /users/blocked，逐条解除 DELETE /users/{id}/block。
+/// 黑名单管理：与 Android `BlacklistScreen` 对齐。
+///
+/// 每行是白底卡：16/10 内边距 → 44 头像（圆角 13）+ 12 → 15 Medium 昵称 / 11.5 橘子号
+/// + 「解除」13 红字；卡片底部 0.5 分割线（左边距 72），列表行间距 1。
 struct BlacklistView: View {
     @EnvironmentObject private var app: AppState
 
@@ -60,34 +63,33 @@ struct BlacklistView: View {
         }
     }
 
-    /// 黑名单行：白底、44dp 头像（圆角 13）、15 Medium 昵称、11.5 橘子号、红色「解除」。
+    /// 黑名单行：白底、44 头像（圆角 13）、15 Medium 昵称、11.5 橘子号、红色「解除」。
     private func row(_ user: User) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
+            HStack(spacing: 0) {
                 OCAvatar(
                     url: user.avatar,
                     size: 44,
                     corner: 13,
-                    name: user.displayName,
-                    vipLevel: user.effectiveVipLevel,
-                    pretty: user.isPretty
+                    name: user.displayName
                 )
-                VStack(alignment: .leading, spacing: 2) {
+                Color.clear.frame(width: 12, height: 1)
+                VStack(alignment: .leading, spacing: 0) {
                     Text(user.displayName)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(OCFont.medium(15))
                         .foregroundColor(OCTheme.text)
                         .lineLimit(1)
                     Text("橘子号 \(user.orangeNumber)")
-                        .font(.system(size: 11.5))
+                        .font(OCFont.regular(11.5))
                         .foregroundColor(OCTheme.secondaryText)
                         .lineLimit(1)
                 }
-                Spacer(minLength: 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
                     unblockTarget = user
                 } label: {
                     Text(unblockingId == user.id ? "解除中…" : "解除")
-                        .font(.system(size: 13))
+                        .font(OCFont.regular(13))
                         .foregroundColor(OCTheme.danger)
                         .padding(.horizontal, 8)
                         .frame(height: 30)

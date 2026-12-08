@@ -17,6 +17,7 @@ struct ContactGroupDetailView: View {
     @State private var selected: Set<Int> = []
     @State private var saving = false
     @State private var keyword = ""
+    @State private var addFriendTarget = false
 
     private var isVirtual: Bool { (groupId ?? 0) <= 0 }
     private var group: ContactGroup? {
@@ -48,11 +49,18 @@ struct ContactGroupDetailView: View {
 
     var body: some View {
         content
-            .background(OCTheme.card)
+            // Android: Box(fillMaxSize).background(Bg)，好友行自身是 CardWhite
+            .background(OCTheme.background)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
             .toolbar {
+                // Android `PageScaffold(subtitle = 全部好友 / 共 N 人)`
+                ToolbarItem(placement: .principal) {
+                    OCNavTitle(
+                        title: title,
+                        subtitle: isVirtual ? "全部好友" : "共 \(memberIds.count) 人"
+                    )
+                }
                 if !isVirtual && !missingGroup {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         if managing {
@@ -73,6 +81,10 @@ struct ContactGroupDetailView: View {
                     }
                 }
             }
+            .navigationDestination(isPresented: $addFriendTarget) {
+                AddFriendView()
+            }
+            .toolbar(.hidden, for: .tabBar)
             .task { await load() }
     }
 
@@ -80,12 +92,36 @@ struct ContactGroupDetailView: View {
     private var content: some View {
         if loading && !loaded {
             OCLoadingView()
+                .frame(maxHeight: .infinity)
         } else if missingGroup {
             OCErrorView(message: errorText ?? "分组不存在或已被删除") {
                 Task { await load(force: true) }
             }
+            .frame(maxHeight: .infinity)
         } else if managing {
             memberPicker
+        } else if friends.isEmpty {
+            // Android: friends.isEmpty() -> EmptyState(96 圆 + 标题 + 提示 + action)
+            OCContactsEmpty(
+                icon: "person.2",
+                title: "还没有好友",
+                hint: "添加好友后可以分组管理",
+                actionTitle: "添加好友",
+                action: { addFriendTarget = true }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if visibleFriends.isEmpty {
+            OCContactsEmpty(
+                icon: "person.2",
+                title: "分组里还没有好友",
+                hint: "点右上角「管理成员」把好友加入分组",
+                actionTitle: "管理成员",
+                action: {
+                    selected = memberIds
+                    managing = true
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             friendList
         }
@@ -94,27 +130,8 @@ struct ContactGroupDetailView: View {
     private var friendList: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if visibleFriends.isEmpty {
-                    if isVirtual {
-                        OCEmptyStateLink(
-                            icon: "person.2",
-                            title: "还没有好友",
-                            hint: "添加好友后可以分组管理",
-                            actionTitle: "添加好友"
-                        ) {
-                            AddFriendView()
-                        }
-                        .padding(.top, 40)
-                    } else {
-                        OCContactsEmpty(
-                            icon: "person.2",
-                            title: "分组里还没有好友",
-                            hint: "点右上角「管理成员」把好友加入分组"
-                        )
-                        .padding(.top, 40)
-                    }
-                } else {
-                    ForEach(visibleFriends) { friend in
+                ForEach(visibleFriends) { friend in
+                    VStack(spacing: 0) {
                         NavigationLink {
                             UserProfileView(userId: friend.user.id)
                         } label: {
@@ -123,8 +140,8 @@ struct ContactGroupDetailView: View {
                         .buttonStyle(.plain)
                         OCRowDivider(inset: 76)
                     }
-                    Color.clear.frame(height: 16)
                 }
+                Color.clear.frame(height: 16)
             }
         }
         .refreshable { await load(force: true) }
@@ -181,9 +198,11 @@ struct ContactGroupDetailView: View {
             .padding(.vertical, 8)
 
             if friends.isEmpty {
+                // Android: 可见性判据是 visible（搜索过滤后），空态文案区分「没有好友」与「无匹配」
                 Text(visibleFriends.isEmpty ? "还没有好友" : "没有找到匹配的好友")
                     .font(OCFont.regular(12))
                     .foregroundColor(OCTheme.secondaryText)
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
                 Spacer(minLength: 0)
             } else {
@@ -209,7 +228,8 @@ struct ContactGroupDetailView: View {
                 selected.insert(friend.user.id)
             }
         } label: {
-            HStack(spacing: 8) {
+            // Android `MemberPicker` 行：Row(end 14) → Checkbox → 文本列(weight, 上下 10) → 36 头像(圆角 10)。
+            HStack(spacing: 0) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(checked ? OCTheme.orange : Color.clear)
@@ -222,8 +242,9 @@ struct ContactGroupDetailView: View {
                     }
                 }
                 .frame(width: 20, height: 20)
+                .frame(width: 44, height: 44)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(friend.displayName)
                         .font(OCFont.regular(15))
                         .foregroundColor(OCTheme.text)
@@ -232,13 +253,13 @@ struct ContactGroupDetailView: View {
                         .font(OCFont.regular(11))
                         .foregroundColor(OCTheme.secondaryText)
                         .lineLimit(1)
+                        .padding(.top, 2)
                 }
+                .padding(.vertical, 10)
                 Spacer(minLength: 8)
                 OCAvatar(url: friend.user.avatar, size: 36, corner: 10, name: friend.displayName)
             }
-            .padding(.leading, 4)
             .padding(.trailing, 14)
-            .padding(.vertical, 10)
             .background(OCTheme.card)
             .contentShape(Rectangle())
         }

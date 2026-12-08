@@ -50,6 +50,7 @@ struct ChatView: View {
     @State private var lastMineId: Int?
     @State private var sending = false
     @State private var lastSentFailed = false
+    @State private var voiceMode = false
     @State private var scrollTarget: String?
     @State private var previewImage: ChatImageTarget?
     @State private var didLoad = false
@@ -62,6 +63,7 @@ struct ChatView: View {
     @State private var reportReason = ""
 
     @State private var modal: ChatModal?
+    @State private var showPinnedList = false
     @State private var callPayload: CallPayload?
     @State private var callTitle: String = ""
     @State private var callMode: String = "video"
@@ -69,6 +71,9 @@ struct ChatView: View {
     @State private var pickedItems: [PhotosPickerItem] = []
     @State private var uploadingImages = false
     @State private var sendingVoice = false
+    @State private var emojiTab: Int = 0
+    @State private var stickers: [Sticker] = []
+    @State private var stickersLoading = false
 
     private var meId: Int { app.me?.id ?? 0 }
     private var conversation: Conversation? { app.conversation(id: conversationId) }
@@ -80,6 +85,12 @@ struct ChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let conversation, conversation.isBanned {
+                chatAlertBar(
+                    text: "群聊已被封禁：" + banReason(conversation),
+                    danger: true
+                )
+            }
             if !pinnedMessages.isEmpty {
                 pinnedBar
             }
@@ -92,33 +103,39 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(OCTheme.card, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
+        .navigationBarBackButtonHidden(selecting)
         .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                if selecting {
+                    Button {
+                        exitSelection()
+                    } label: {
+                        Text("取消")
+                            .font(OCFont.bodyLarge)
+                            .foregroundColor(OCTheme.orange)
+                    }
+                }
+            }
             ToolbarItem(placement: .principal) {
                 chatTitleView
             }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if selecting {
-                    Button("取消") {
-                        exitSelection()
-                    }
-                    .font(OCFont.bodyLarge)
-                    .foregroundColor(OCTheme.orange)
-                } else {
                     Button {
-                        modal = .search
+                        toggleSelectAll()
                     } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(OCFont.iconBar)
-                            .foregroundColor(OCTheme.text)
+                        Text(allSelected ? "取消全选" : "全选")
+                            .font(OCFont.bodyCompact)
+                            .foregroundColor(OCTheme.orange)
                     }
-                    .accessibilityLabel("搜索聊天记录")
-
+                } else {
                     NavigationLink {
                         ChatInfoView(conversationId: conversationId)
                     } label: {
                         Image(systemName: "ellipsis")
                             .font(OCFont.iconBar)
                             .foregroundColor(OCTheme.text)
+                            .frame(width: 32, height: 32)
                     }
                     .accessibilityLabel("聊天信息")
                 }
@@ -183,6 +200,9 @@ struct ChatView: View {
         }
         .sheet(item: $modal) { item in
             modalContent(item)
+        }
+        .sheet(isPresented: $showPinnedList) {
+            pinnedListSheet
         }
         .confirmationDialog(
             Text(actionTitle),
@@ -290,45 +310,109 @@ struct ChatView: View {
         return !prettyId.isEmpty
     }
 
-    // MARK: 消息区
-
-    private var pinnedBar: some View {
-        Button {
-            if let first = pinnedMessages.first {
-                reveal(first)
-            }
-        } label: {
-            HStack(spacing: 0) {
-                Image(systemName: "pin.fill")
-                    .font(OCFont.iconMedium)
-                    .foregroundColor(OCTheme.orangeDeep)
-                Text("\(pinnedMessages.count) 条置顶消息")
-                    .font(OCFont.bodySmall)
-                    .fontWeight(.medium)
-                    .foregroundColor(OCTheme.orangeDeep)
-                    .padding(.leading, 6)
-                Text(pinnedPreview)
-                    .font(OCFont.bodySmall)
-                    .foregroundColor(OCTheme.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.leading, 8)
-                Spacer(minLength: 0)
-                Image(systemName: "ellipsis")
-                    .font(OCFont.iconMedium)
-                    .foregroundColor(OCTheme.secondaryText)
-            }
+    /// 页面顶部横幅：对齐 Android `GroupAlertBanner`（危险 10% 红底 / 普通橙柔底，行内 14/8）。
+    private func chatAlertBar(text: String, danger: Bool = false) -> some View {
+        Text(text)
+            .font(.system(size: 11.5))
+            .foregroundColor(danger ? OCTheme.danger : OCTheme.orangeDeep)
+            .lineSpacing(17 - 11.5 - 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(OCTheme.orangeSoft)
-            .contentShape(Rectangle())
+            .background(danger ? OCTheme.danger.opacity(0.10) : OCTheme.orangeSoft)
+    }
+
+    private func banReason(_ conversation: Conversation) -> String {
+        let value = (conversation.groupBanReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? "违反社区规范" : value
+    }
+
+    /// 选择模式「全选 / 取消全选」：对齐 Android `PageScaffold` actions。
+    private var selectableMessages: [Message] {
+        messages.filter { $0.type != "system" && !$0.isRecalled && $0.id > 0 }
+    }
+
+    private var allSelected: Bool {
+        let ids = Set(selectableMessages.map { $0.id })
+        return !ids.isEmpty && ids.subtracting(selectedIds).isEmpty
+    }
+
+    private func toggleSelectAll() {
+        let ids = Set(selectableMessages.map { $0.id })
+        if allSelected {
+            selectedIds.subtract(ids)
+        } else {
+            selectedIds.formUnion(ids)
         }
-        .buttonStyle(.plain)
+    }
+
+    // MARK: 消息区
+
+    /// 置顶条：对齐 Android `PinnedBanner` —— 橙色底、行内 14/8、整条点击打开置顶列表、右侧「取消全部置顶」。
+    private var pinnedBar: some View {
+        HStack(spacing: 0) {
+            Button {
+                showPinnedList = true
+            } label: {
+                HStack(spacing: 0) {
+                    Image(systemName: "pin.fill")
+                        .font(OCFont.iconMedium)
+                        .foregroundColor(OCTheme.orangeDeep)
+                    Text("\(pinnedMessages.count) 条置顶消息")
+                        .font(OCFont.bodySmall)
+                        .fontWeight(.medium)
+                        .foregroundColor(OCTheme.orangeDeep)
+                        .padding(.leading, 6)
+                    Text(pinnedPreview)
+                        .font(OCFont.bodySmall)
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, 8)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                Task { await unpinAll() }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(OCFont.iconMedium)
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("取消全部置顶")
+
+            Image(systemName: "ellipsis")
+                .font(OCFont.iconMedium)
+                .foregroundColor(OCTheme.secondaryText)
+                .frame(width: 18)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(OCTheme.orangeSoft)
     }
 
     private var pinnedPreview: String {
         guard let first = pinnedMessages.first else { return "" }
         return ChatMessageKit.plainText(first)
+    }
+
+    private func unpinAll() async {
+        guard !pinnedMessages.isEmpty else { return }
+        var failed = 0
+        for message in pinnedMessages {
+            do {
+                let _: EmptyResponse = try await APIClient.shared.delete("/messages/\(message.id)/pin")
+            } catch {
+                failed += 1
+            }
+        }
+        await loadPinned()
+        app.showToast(failed == 0 ? "已取消全部置顶" : "部分置顶未能取消")
     }
 
     private var messageArea: some View {
@@ -367,19 +451,16 @@ struct ChatView: View {
                 LazyVStack(spacing: 0) {
                     if loadingMore {
                         OCLoadingView(text: "加载中…")
+                    } else if !hasMore && messages.count >= 30 {
+                        Text("没有更多了")
+                            .font(OCFont.captionSmall)
+                            .foregroundColor(OCTheme.secondaryText.opacity(0.8))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
                     } else if hasMore {
-                        Text("上拉加载更多")
-                            .font(OCFont.captionSmall)
-                            .foregroundColor(OCTheme.tertiaryText)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                        Color.clear
+                            .frame(height: 1)
                             .onAppear { Task { await loadMore() } }
-                    } else {
-                        Text("没有更多消息了")
-                            .font(OCFont.captionSmall)
-                            .foregroundColor(OCTheme.tertiaryText)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
                     }
                     ForEach(rows) { row in
                         rowView(row)
@@ -451,22 +532,41 @@ struct ChatView: View {
 
     // MARK: 底部栏
 
+    /// Android：选择模式 → SelectionActionBar；不能发言 → 锁图标提示行；否则输入栏。
     @ViewBuilder
     private var bottomBar: some View {
         if selecting {
             selectionBar
-        } else if recorder.isRecording {
-            recordingBar
+        } else if let conversation, conversation.isBanned {
+            lockedInputBar("群聊已被封禁，暂时无法发送消息", danger: true)
         } else {
             inputBar
         }
     }
 
+    /// Android `ChatInputBar(enabled = false)`：白底、行内 16/14、锁图标 15 + 12sp 提示。
+    private func lockedInputBar(_ hint: String, danger: Bool = false) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 15))
+                .foregroundColor(danger ? OCTheme.danger : OCTheme.secondaryText)
+            Text(hint)
+                .font(.system(size: 12))
+                .foregroundColor(danger ? OCTheme.danger : OCTheme.secondaryText)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(OCTheme.card)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
+        }
+    }
+
     private var inputBar: some View {
         VStack(spacing: 0) {
-            if lastSentFailed {
-                failureLine
-            }
             if let replyTarget {
                 replyStrip(replyTarget)
             }
@@ -474,8 +574,12 @@ struct ChatView: View {
                 mediaSendingLine
             }
             HStack(alignment: .bottom, spacing: 0) {
-                Button(action: startRecording) {
-                    Image(systemName: "mic.fill")
+                Button {
+                    voiceMode.toggle()
+                    inputPanel = .none
+                    inputFocused = false
+                } label: {
+                    Image(systemName: voiceMode ? "keyboard" : "mic.fill")
                         .font(OCFont.iconXLarge)
                         .foregroundColor(OCTheme.text)
                         .frame(width: 40, height: 40)
@@ -483,12 +587,19 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(uploadingImages || sendingVoice)
-                .accessibilityLabel("录制语音")
+                .accessibilityLabel(voiceMode ? "切换到键盘" : "切换到语音")
 
-                inputField
+                if voiceMode {
+                    holdToTalkBar
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                } else {
+                    inputField
+                }
 
                 Button {
                     togglePanel(.emoji)
+                    if inputPanel == .emoji { voiceMode = false }
                 } label: {
                     Image(systemName: "face.smiling")
                         .font(OCFont.iconXLarge)
@@ -499,11 +610,12 @@ struct ChatView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("表情")
 
-                if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !voiceMode && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     sendButton
                 } else {
                     Button {
                         togglePanel(.plus)
+                        if inputPanel == .plus { voiceMode = false }
                     } label: {
                         Image(systemName: "plus.circle")
                             .font(OCFont.iconXLarge)
@@ -541,21 +653,39 @@ struct ChatView: View {
         )
     }
 
+    /// Android `VoiceHoldBar`：按住说话、上滑取消、松开发送；录音中显示秒数。
+    private var holdToTalkBar: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(recorder.isRecording ? OCTheme.orangeSoft : OCTheme.fieldBackground)
+            Text(holdToTalkText)
+                .font(.system(size: 12))
+                .foregroundColor(recorder.isRecording ? OCTheme.orangeDeep : OCTheme.text)
+                .lineLimit(1)
+        }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in
+                    if !recorder.isRecording {
+                        startRecording()
+                    }
+                }
+                .onEnded { _ in
+                    if recorder.isRecording {
+                        finishRecording()
+                    }
+                }
+        )
+    }
+
+    private var holdToTalkText: String {
+        recorder.isRecording ? "松开发送 · 上滑取消 · \(recorder.elapsed)s" : "按住 说话"
+    }
+
     private func togglePanel(_ panel: ChatInputPanel) {
         inputFocused = false
         inputPanel = inputPanel == panel ? .none : panel
-    }
-
-    private var failureLine: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "exclamationmark.circle.fill")
-            Text("发送失败，请检查网络后重试")
-            Spacer(minLength: 0)
-        }
-        .font(OCFont.bodySmall)
-        .foregroundColor(OCTheme.danger)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 4)
     }
 
     private var mediaSendingLine: some View {
@@ -646,26 +776,142 @@ struct ChatView: View {
 
     // MARK: 表情 / 更多面板
 
+    /// Android `EmojiPanel`：顶栏两枚 chip（Emoji / 表情包）+ 0.5 分割线，下方 8 列 42 高表情网格（总高 224）。
     private var emojiPanel: some View {
-        LazyVGrid(
-            columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 8),
-            spacing: 0
-        ) {
-            ForEach(chatComposerEmojis, id: \.self) { emoji in
-                Button {
-                    draft += emoji
-                } label: {
-                    Text(emoji)
-                        .font(OCFont.iconXLarge)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 38)
-                        .contentShape(Rectangle())
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                emojiTabChip("Emoji", selected: emojiTab == 0) {
+                    emojiTab = 0
                 }
-                .buttonStyle(.plain)
+                emojiTabChip("表情包", selected: emojiTab == 1) {
+                    emojiTab = 1
+                    loadStickers()
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+
+            Rectangle()
+                .fill(OCTheme.separator)
+                .frame(height: 0.5)
+
+            if emojiTab == 0 {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 8),
+                    spacing: 0
+                ) {
+                    ForEach(chatComposerEmojis, id: \.self) { emoji in
+                        Button {
+                            draft += emoji
+                        } label: {
+                            Text(emoji)
+                                .font(.system(size: 22))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 42)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(8)
+            } else {
+                stickersGrid
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 12)
+        .frame(height: 224)
+        .background(OCTheme.card)
+    }
+
+    private func emojiTabChip(
+        _ title: String,
+        selected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(selected ? OCTheme.orange : OCTheme.secondaryText)
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(selected ? OCTheme.orangeSoft : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Android `EmojiPanel`（表情包页）：4 列、间距 6、圆角 10；空态一行 12 提示。
+    @ViewBuilder
+    private var stickersGrid: some View {
+        if stickers.isEmpty {
+            Text(stickersLoading ? "正在加载表情包…" : "还没有自定义表情")
+                .font(.system(size: 12))
+                .foregroundColor(OCTheme.secondaryText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4),
+                spacing: 6
+            ) {
+                ForEach(stickers) { sticker in
+                    Button {
+                        sendSticker(sticker)
+                    } label: {
+                        AsyncImage(url: Endpoints.mediaURL(sticker.url)) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFit()
+                            } else {
+                                OCTheme.fieldBackground
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .aspectRatio(1, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8)
+        }
+    }
+
+    private func loadStickers() {
+        guard stickers.isEmpty, !stickersLoading else { return }
+        stickersLoading = true
+        Task {
+            do {
+                let response: StickerListResponse = try await APIClient.shared.get(
+                    Endpoints.Path.stickers
+                )
+                stickers = response.stickers
+            } catch {
+                // 表情包加载失败不影响聊天。
+            }
+            stickersLoading = false
+        }
+    }
+
+    private func sendSticker(_ sticker: Sticker) {
+        guard !sticker.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        inputPanel = .none
+        Task {
+            do {
+                var object: [String: Any] = ["url": sticker.url, "sticker": true]
+                if sticker.width > 0, sticker.height > 0 {
+                    object["width"] = sticker.width
+                    object["height"] = sticker.height
+                }
+                let content = MediaContent.jsonString(object)
+                _ = try await app.sendMessage(
+                    conversationId: conversationId,
+                    type: "image",
+                    content: content,
+                    mediaUrl: sticker.url
+                )
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
+        }
     }
 
     /// Android `PlusPanel`：4 列、50dp 圆角 16 图标块 + 6 间距 + 11sp 文字。
@@ -673,7 +919,7 @@ struct ChatView: View {
         let actions = composerActions
         return LazyVGrid(
             columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4),
-            spacing: 0
+            spacing: 8
         ) {
             ForEach(Array(actions.enumerated()), id: \.offset) { pair in
                 let action = pair.element
@@ -688,7 +934,7 @@ struct ChatView: View {
                         }
                         .frame(width: 50, height: 50)
                         Text(action.title)
-                            .font(OCFont.captionSmall)
+                            .font(.system(size: 11))
                             .foregroundColor(OCTheme.secondaryText)
                             .lineLimit(1)
                     }
@@ -701,6 +947,7 @@ struct ChatView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 12)
+        .background(OCTheme.card)
     }
 
     private var composerActions: [(icon: String, title: String, run: () -> Void)] {
@@ -750,46 +997,9 @@ struct ChatView: View {
         return items
     }
 
-    private var recordingBar: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(OCTheme.danger)
-                .frame(width: 8, height: 8)
-            Text("录音中 \(recorder.elapsed)s / 60s")
-                .font(OCFont.bodyCompact)
-                .fontWeight(.medium)
-                .foregroundColor(OCTheme.text)
-            Spacer(minLength: 0)
-            Button("取消") {
-                recorder.cancel()
-            }
-            .font(OCFont.bodyMedium)
-            .foregroundColor(OCTheme.secondaryText)
-            Button {
-                finishRecording()
-            } label: {
-                Text("发送")
-                    .font(OCFont.titleSmallBold)
-                    .foregroundColor(OCTheme.bubbleTextMine)
-                    .padding(.horizontal, 14)
-                    .frame(height: 32)
-                    .background(OCTheme.gradient)
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(OCTheme.inputBarFill)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(OCTheme.separator)
-                .frame(height: 0.5)
-        }
-    }
-
     private var selectionBar: some View {
         HStack(spacing: 0) {
+            Spacer(minLength: 0)
             selectionAction(icon: "arrowshape.turn.up.right", title: "转发", danger: false) {
                 forwardSelected()
             }
@@ -799,7 +1009,9 @@ struct ChatView: View {
             selectionAction(icon: "trash", title: "删除", danger: true) {
                 requestDeleteSelection()
             }
+            Spacer(minLength: 0)
         }
+        .padding(.vertical, 8)
         .background(OCTheme.inputBarFill)
         .overlay(alignment: .top) {
             Rectangle()
@@ -823,7 +1035,7 @@ struct ChatView: View {
             }
             .foregroundColor(danger ? OCTheme.danger : OCTheme.text)
             .padding(.horizontal, 18)
-            .padding(.vertical, 8)
+            .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1446,17 +1658,61 @@ struct ChatView: View {
                 messages: list,
                 excludingConversationId: conversationId
             )
-        case .search:
-            ChatSearchView(
-                conversationId: conversationId,
-                title: title,
-                localMessages: messages
-            ) { message in
-                reveal(message)
-            }
         case .card(let target):
             ChatCardDetailSheet(card: target.card)
         }
+    }
+
+    /// 置顶消息列表：对齐 Android `PinnedMessagesDialog`（标题 + 取消全部 + 列表）。
+    private var pinnedListSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(pinnedMessages) { message in
+                    Button {
+                        showPinnedList = false
+                        reveal(message)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(senderLabel(message))
+                                .font(OCFont.bodySmallMedium)
+                                .foregroundColor(OCTheme.secondaryText)
+                            Text(ChatMessageKit.plainText(message))
+                                .font(OCFont.bodyMedium)
+                                .foregroundColor(OCTheme.text)
+                                .lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(OCTheme.card)
+                }
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(OCTheme.background)
+            .navigationTitle("置顶消息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("关闭") { showPinnedList = false }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("取消全部") {
+                        showPinnedList = false
+                        Task { await unpinAll() }
+                    }
+                    .foregroundColor(OCTheme.danger)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func senderLabel(_ message: Message) -> String {
+        if (message.senderId ?? 0) == meId { return "我" }
+        let value = message.senderName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? "对方" : value
     }
 
     // MARK: 行构建
@@ -1588,6 +1844,8 @@ private enum ChatInputPanel: Equatable {
     case none
     case emoji
     case plus
+
+    var isOpen: Bool { self != .none }
 }
 
 /// Android 表情面板常用表情子集（面板布局与 8 列网格一致）。
@@ -1599,15 +1857,12 @@ private let chatComposerEmojis: [String] = [
 
 private enum ChatModal: Identifiable {
     case forward([Message])
-    case search
     case card(ChatCardTarget)
 
     var id: String {
         switch self {
         case .forward(let list):
             return "forward-" + list.map { String($0.id) }.joined(separator: "-")
-        case .search:
-            return "search"
         case .card(let target):
             return "card-\(target.id)"
         }

@@ -1,13 +1,16 @@
 import SwiftUI
 
 /// 朋友圈单条卡片：作者、正文、九宫格、点赞 / 评论、自己动态的删除入口。
-/// 尺寸与间距对齐 Android `MomentsScreen.MomentCard`：
-/// 卡片水平 12、圆角 16、内边距 14/14/14/10，头像 44 圆角 14，九宫格间距 5、圆角 10。
+/// 结构对齐 Android `MomentsScreen.MomentCard`：
+/// 卡片水平 12、圆角 16、内边距 14/14/14/10；头部 44 头像（圆角 14）+ 昵称 14.5 + 会员/靓号徽章 + 10 时间 + 30 删除按钮；
+/// 正文 14.5/行高 22；图片上方 10；分割线 9；操作行右对齐（赞 / 评论）；评论区奶油底 12 圆角。
 struct MomentCardView: View {
     let moment: Moment
     let isMine: Bool
     var showsAuthorLink: Bool = true
     var myId: Int = 0
+    /// true = 个人资料页「TA 的动态」版式（对齐 Android `UserMomentCard`）：36 头像、圆角 18、昵称 13.5。
+    var compact: Bool = false
     var onReply: ((MomentComment) -> Void)? = nil
     var onDeleteComment: ((MomentComment) -> Void)? = nil
     let onLike: () -> Void
@@ -15,9 +18,15 @@ struct MomentCardView: View {
     let onDelete: () -> Void
     let onPreview: (Int) -> Void
 
-    /// 当前用户 id：由 MeView / 朋友圈入口统一传入（默认 0 时不显示评论删除）。
     private var author: User { moment.user ?? User() }
     private var imageURLs: [String] { Array(moment.images.prefix(9)) }
+
+    private var cardRadius: CGFloat { compact ? 18 : OCTheme.cardRadius }
+    private var avatarSize: CGFloat { compact ? 36 : 44 }
+    private var avatarCorner: CGFloat { compact ? 12 : 14 }
+    private var nameSize: CGFloat { compact ? 13.5 : 14.5 }
+    private var textSize: CGFloat { compact ? 14 : 14.5 }
+    private var textLineHeight: CGFloat { compact ? 21 : 22 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -25,52 +34,56 @@ struct MomentCardView: View {
 
             if !moment.displayText.isEmpty {
                 Text(moment.displayText)
-                    .font(.system(size: 14.5))
+                    .font(.system(size: textSize))
                     .foregroundColor(OCTheme.text)
-                    .lineSpacing(22 - 14.5 - 2)
+                    .lineSpacing(textLineHeight - textSize - 2)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
+                    .padding(.top, compact ? 9 : 10)
             }
 
             if !imageURLs.isEmpty {
                 MomentImageGrid(urls: imageURLs, onTap: onPreview)
-                    .padding(.top, 10)
+                    .padding(.top, compact ? 9 : 10)
             }
 
             Rectangle()
                 .fill(OCTheme.momentHairline)
                 .frame(height: 0.6)
-                .padding(.top, 9)
+                .padding(.top, compact ? 7 : 9)
 
             footer
 
             if !moment.comments.isEmpty {
                 commentsPreview
-                    .padding(.top, 8)
+                    .padding(.top, compact ? 6 : 8)
             }
         }
         .padding(.leading, 14)
         .padding(.trailing, 14)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.top, compact ? 12 : 14)
+        .padding(.bottom, compact ? 12 : 10)
         .background(OCTheme.card)
-        .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
         .padding(.horizontal, 12)
     }
 
     // MARK: - 头部
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             authorAvatar
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(author.displayName)
-                        .font(.system(size: 14.5, weight: .semibold))
+                        .font(.system(size: nameSize, weight: .semibold))
                         .ocNameStyle(vipLevel: author.effectiveVipLevel, pretty: author.isPretty)
                         .lineLimit(1)
-                    if author.effectiveVipLevel > 0 {
-                        OCTag(text: "VIP\(author.effectiveVipLevel)")
+                    if author.effectiveVipLevel > 0 || author.isPretty {
+                        premiumBadges(
+                            vipLevel: author.effectiveVipLevel,
+                            pretty: author.isPretty,
+                            number: author.orangeNumber
+                        )
                     }
                 }
                 Text(TimeText.relative(moment.createdAt))
@@ -79,17 +92,14 @@ struct MomentCardView: View {
             }
             Spacer(minLength: 6)
             if isMine {
-                Menu {
-                    Button(role: .destructive, action: onDelete) {
-                        Label("删除动态", systemImage: "trash")
-                    }
-                } label: {
+                Button(action: onDelete) {
                     Image(systemName: "trash")
                         .font(.system(size: 18))
                         .foregroundColor(OCTheme.secondaryText)
                         .frame(width: 30, height: 30)
                         .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("删除动态")
             }
         }
@@ -116,12 +126,24 @@ struct MomentCardView: View {
     private var avatarView: some View {
         OCAvatar(
             url: author.avatar,
-            size: 44,
-            corner: 14,
+            size: avatarSize,
+            corner: avatarCorner,
             name: author.displayName,
             vipLevel: author.effectiveVipLevel,
             pretty: author.isPretty
         )
+    }
+
+    /// Android `CompactPremiumBadges`：会员图 + 靓号胶囊（有号码才显示号码）。
+    @ViewBuilder
+    private func premiumBadges(vipLevel: Int, pretty: Bool, number: String) -> some View {
+        if vipLevel > 0 {
+            OCVipBadge(level: vipLevel)
+                .frame(height: 17)
+        }
+        if pretty {
+            OCCompactPrettyBadge(number: number)
+        }
     }
 
     // MARK: - 点赞 / 评论
@@ -212,8 +234,12 @@ struct MomentCardView: View {
                             pretty: comment.user?.isPretty ?? false
                         )
                         .lineLimit(1)
-                    if (comment.user?.effectiveVipLevel ?? 0) > 0 {
-                        OCTag(text: "VIP\(comment.user?.effectiveVipLevel ?? 0)")
+                    if (comment.user?.effectiveVipLevel ?? 0) > 0 || (comment.user?.isPretty ?? false) {
+                        premiumBadges(
+                            vipLevel: comment.user?.effectiveVipLevel ?? 0,
+                            pretty: comment.user?.isPretty ?? false,
+                            number: comment.user?.orangeNumber ?? ""
+                        )
                     }
                 }
                 HStack(alignment: .top, spacing: 4) {
@@ -253,82 +279,45 @@ struct MomentCardView: View {
     }
 }
 
-/// 朋友圈九宫格：1 张 4:3、2 张两列、4 张 2×2、其余 3 列，间距 5、圆角 10（对齐 Android）。
+/// 朋友圈九宫格：1 张按容器宽度 72%、4:3；2 张两列；4 张 2×2；其余 3 列。
+/// 列间距 5、圆角 10（对齐 Android `MomentImages`）。
 struct MomentImageGrid: View {
     let urls: [String]
     let onTap: (Int) -> Void
 
     var body: some View {
         let images = Array(urls.prefix(9))
-        if images.count == 1 {
-            GeometryReader { proxy in
-                MomentImageThumb(url: images[0], corner: 12, heightRatio: 3.0 / 4.0)
-                    .frame(width: proxy.size.width * 0.72, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { onTap(0) }
-            }
-            .aspectRatio(0.72 * 4.0 / 3.0, contentMode: .fit)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else if images.count == 2 {
-            GeometryReader { proxy in
-                let side = (proxy.size.width - 5) / 2
-                HStack(spacing: 5) {
+        SwiftUI.Group {
+            if images.count == 1 {
+                singleImage(images[0])
+            } else {
+                let columns = images.count == 2 || images.count == 4 ? 2 : 3
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: columns),
+                    alignment: .leading,
+                    spacing: 5
+                ) {
                     ForEach(Array(images.enumerated()), id: \.offset) { pair in
                         thumb(pair.element, index: pair.offset)
-                            .frame(width: side, height: side)
                     }
                 }
             }
-            .aspectRatio(2.06, contentMode: .fit)
-        } else if images.count == 4 {
-            GeometryReader { proxy in
-                let side = (proxy.size.width - 5) / 2
-                VStack(spacing: 5) {
-                    ForEach(0..<2, id: \.self) { row in
-                        HStack(spacing: 5) {
-                            ForEach(0..<2, id: \.self) { column in
-                                thumb(images[row * 2 + column], index: row * 2 + column)
-                                    .frame(width: side, height: side)
-                            }
-                        }
-                    }
-                }
-            }
-            .aspectRatio(1.012, contentMode: .fit)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            GeometryReader { proxy in
-                let side = (proxy.size.width - 10) / 3
-                VStack(spacing: 5) {
-                    ForEach(0..<rows(images.count), id: \.self) { row in
-                        HStack(spacing: 5) {
-                            ForEach(0..<3, id: \.self) { column in
-                                let index = row * 3 + column
-                                if index < images.count {
-                                    thumb(images[index], index: index)
-                                        .frame(width: side, height: side)
-                                } else {
-                                    Color.clear.frame(width: side, height: side)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }
-                    }
-                }
-            }
-            .aspectRatio(gridAspect(images.count), contentMode: .fit)
         }
-        .toolbar(.hidden, for: .tabBar)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// 单图按容器宽度 72% 展示（对齐 Android `fillMaxWidth(0.72f)`）。
-
-    private func rows(_ count: Int) -> Int { (count + 2) / 3 }
-
-    /// 3 列网格整体宽高比：`3 / (rows * 1 + spacing)`（近似，用于占位定高）。
-    private func gridAspect(_ count: Int) -> CGFloat {
-        let rowCount = CGFloat(rows(count))
-        return (rowCount * 1.0) / (rowCount + 0.035)
+    /// 单图：容器宽 W 时图宽 0.72W、高 0.54W（3:4），左对齐（对齐 Android `fillMaxWidth(0.72f)` + `aspectRatio(4/3)`）。
+    private func singleImage(_ url: String) -> some View {
+        Color.clear
+            .aspectRatio(1 / (0.72 * 3.0 / 4.0), contentMode: .fit)
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    MomentImageThumb(url: url, corner: 12, heightRatio: 3.0 / 4.0)
+                        .frame(width: proxy.size.width * 0.72, height: proxy.size.height)
+                        .contentShape(Rectangle())
+                        .onTapGesture { onTap(0) }
+                }
+            }
     }
 
     private func thumb(_ url: String, index: Int) -> some View {
@@ -372,7 +361,5 @@ struct MomentImageThumb: View {
                 .clipped()
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .toolbar(.hidden, for: .tabBar)
     }
 }
-

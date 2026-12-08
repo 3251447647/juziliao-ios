@@ -24,9 +24,11 @@ struct AddFriendView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // Android: Column { Surface(搜索卡, 外边距 14) ; 结果区 }
             searchCard
             resultContent
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(OCTheme.background)
         .navigationTitle("添加好友")
         .navigationBarTitleDisplayMode(.inline)
@@ -113,26 +115,26 @@ struct AddFriendView: View {
     private var resultContent: some View {
         if loading {
             OCLoadingView()
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let errorText {
             OCErrorView(message: errorText) {
                 Task { await runSearch(force: true) }
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !searched {
             OCContactsEmpty(
                 icon: "person.crop.circle.badge.questionmark",
                 title: "输入橘子号或昵称",
                 hint: "找到好友后可以发送添加申请"
             )
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else if results.isEmpty {
             OCContactsEmpty(
                 icon: "person.crop.circle.badge.questionmark",
                 title: "没有找到相关用户",
                 hint: "换个橘子号或昵称试试"
             )
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -151,6 +153,7 @@ struct AddFriendView: View {
         let blocked = detail?.friendRequestsBlocked == true
         let questionMode = detail?.friendAddMode == "question"
         let isPending = (user.requestPending ?? false) || pendingIds.contains(user.id)
+        // Android `UserResultRow`：Row(16/10) → 44 头像(圆角 12) → 12 → 文本列(weight) → 8 → 右侧动作。
         return HStack(spacing: 12) {
             NavigationLink {
                 UserProfileView(userId: user.id)
@@ -164,7 +167,7 @@ struct AddFriendView: View {
                         vipLevel: user.effectiveVipLevel,
                         pretty: user.isPretty
                     )
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Text(user.displayName)
                             .font(OCFont.medium(15))
                             .foregroundColor(OCTheme.text)
@@ -172,21 +175,24 @@ struct AddFriendView: View {
                         Text("橘子号 \(user.orangeNumber)")
                             .font(OCFont.regular(11))
                             .foregroundColor(OCTheme.secondaryText)
+                            .padding(.top, 2)
                         if let hint = modeHint(detail), !hint.isEmpty,
                            user.isFriend != true, !isPending {
                             Text(hint)
                                 .font(OCFont.regular(10))
                                 .foregroundColor(blocked ? OCTheme.danger : OCTheme.secondaryText)
                                 .lineLimit(1)
+                                .padding(.top, 2)
                         }
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             actionView(user, detail: detail, isPending: isPending, blocked: blocked, questionMode: questionMode)
+                .padding(.leading, 8)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)

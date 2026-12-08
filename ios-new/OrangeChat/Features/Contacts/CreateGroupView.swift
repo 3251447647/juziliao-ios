@@ -106,6 +106,11 @@ struct CreateGroupView: View {
             ?? options.first(where: { $0.enabled })
     }
 
+    private var navSubtitle: String {
+        guard let option = effectiveOption else { return "" }
+        return memberLimit > 0 ? "\(option.label) · 最多 \(memberLimit) 人" : "\(option.label) · 按服务端默认"
+    }
+
     private var memberLimit: Int {
         guard let option = effectiveOption else { return 0 }
         return groupMemberLimit(limitValues, option.type)
@@ -141,7 +146,7 @@ struct CreateGroupView: View {
                         ) {
                             AddFriendView()
                         }
-                        .frame(height: 320)
+                        .frame(height: 280)
                     } else {
                         ForEach(friends) { friend in
                             friendRow(friend)
@@ -157,6 +162,12 @@ struct CreateGroupView: View {
         .background(OCTheme.background)
         .navigationTitle("发起群聊")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // Android `PageScaffold(subtitle = "${类型} · 最多 N 人")`
+            ToolbarItem(placement: .principal) {
+                OCNavTitle(title: "发起群聊", subtitle: navSubtitle)
+            }
+        }
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
         .onChange(of: pickedItem) { _ in
@@ -166,6 +177,7 @@ struct CreateGroupView: View {
 
     // MARK: 表单
 
+    /// Android `GroupFormCard`：Row(头像 64/圆角 20 + 12 + 文本列 + 18 对勾) → 12 → 名称 → 10 → 简介。
     private var formCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
@@ -451,7 +463,8 @@ struct CreateGroupView: View {
         return Button {
             toggle(friend)
         } label: {
-            HStack(spacing: 10) {
+            // Android `FriendSelectRow`：Row(12/8) → 48 触控区 Checkbox → 42 头像(圆角 12) → 10 → 文本列。
+            HStack(spacing: 0) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(checked ? OCTheme.orange : Color.clear)
@@ -464,6 +477,7 @@ struct CreateGroupView: View {
                     }
                 }
                 .frame(width: 20, height: 20)
+                .frame(width: 44, height: 44)
 
                 OCAvatar(
                     url: friend.user.avatar,
@@ -474,11 +488,19 @@ struct CreateGroupView: View {
                     pretty: friend.user.isPretty
                 )
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(friend.displayName)
-                        .font(OCFont.medium(14))
-                        .ocNameStyle(vipLevel: friend.user.effectiveVipLevel, pretty: friend.user.isPretty)
-                        .lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4) {
+                        Text(friend.displayName)
+                            .font(OCFont.medium(14))
+                            .ocNameStyle(vipLevel: friend.user.effectiveVipLevel, pretty: friend.user.isPretty)
+                            .lineLimit(1)
+                        if friend.user.isPretty {
+                            OCPrettyTag()
+                        } else if friend.user.effectiveVipLevel > 0 {
+                            OCTag(text: "VIP\(friend.user.effectiveVipLevel)")
+                        }
+                        Spacer(minLength: 0)
+                    }
                     Text(
                         (friend.user.signature ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             ? "点击选择一起建群"
@@ -487,8 +509,10 @@ struct CreateGroupView: View {
                     .font(OCFont.regular(10))
                     .foregroundColor(OCTheme.secondaryText)
                     .lineLimit(1)
+                    .padding(.top, 2)
                 }
-                Spacer(minLength: 8)
+                .padding(.leading, 10)
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

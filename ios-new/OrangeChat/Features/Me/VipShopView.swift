@@ -1,6 +1,11 @@
 import SwiftUI
 
-/// 会员商城：等级列表与购买（橘子币支付，需支付密码）。
+/// 会员商城：与 Android `VipShopScreen` 的 LazyColumn 逐项对齐。
+///
+/// item 顺序：vip-header（金色渐变头图：图标 + 橘子会员 + 余额 + 当前会员/开通提示）
+/// → vip-benefits（会员专属权益卡：4 行图标 + 勾选）
+/// → vip-{level} 等级卡（徽章 + 名称 + 价格 → 权益勾选 → 描述 → 底部「续费/开通」胶囊）
+/// → vip-empty（无可开通等级）→ 20 底部间隔。
 struct VipShopView: View {
     @EnvironmentObject private var app: AppState
 
@@ -11,8 +16,14 @@ struct VipShopView: View {
     @State private var selected: VipLevel?
     @State private var pendingLevel: VipLevel?
     @State private var showPasswordPrompt = false
+    @State private var showSetupPassword = false
     @State private var password = ""
+    @State private var newPassword = ""
+    @State private var confirmPassword = ""
+    @State private var passwordError: String?
+    @State private var setupError: String?
     @State private var submitting = false
+    @State private var showConfirm = false
 
     private struct ShopPayload: Decodable {
         var coins: Int = 0
@@ -34,23 +45,38 @@ struct VipShopView: View {
 
     private var currentLevel: Int { app.me?.effectiveVipLevel ?? 0 }
 
+    private let benefitItems: [(icon: String, label: String)] = [
+        ("sparkles", "专属等级徽章"),
+        ("paintpalette.fill", "等级昵称色"),
+        ("person.2.fill", "好友与群人数上限提升"),
+        ("headphones", "专属客服")
+    ]
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                balanceBar
+            LazyVStack(spacing: 0) {
                 if loading && levels.isEmpty {
-                    OCLoadingView()
+                    OCLoadingView().padding(.top, 60)
                 } else if let errorText, levels.isEmpty {
-                    OCErrorView(message: errorText, retry: { Task { await load() } })
-                } else if levels.isEmpty {
-                    OCEmptyState(icon: "crown", title: "暂无可购买的会员")
-                } else {
-                    ForEach(levels) { level in
-                        levelCard(level)
+                    OCErrorView(message: errorText) {
+                        Task { await load() }
                     }
+                    .padding(.top, 40)
+                } else {
+                    headerCard
+                    benefitsCard
+
+                    if levels.isEmpty {
+                        OCEmptyState(icon: "crown.fill", title: "暂无可开通的会员")
+                            .frame(height: 260)
+                    } else {
+                        ForEach(levels) { level in
+                            levelCard(level)
+                        }
+                    }
+                    Color.clear.frame(height: 20)
                 }
             }
-            .padding(16)
         }
         .background(OCTheme.background)
         .navigationTitle("会员商城")
@@ -58,121 +84,194 @@ struct VipShopView: View {
         .toolbar(.hidden, for: .tabBar)
         .task { await load() }
         .confirmationDialog(
-            "将扣除 \(Formatters.coins(selected?.priceCoins ?? 0)) 橘子币，有效期 \(selected?.durationDays ?? 0) 天。",
-            isPresented: Binding(
-                get: { selected != nil },
-                set: { if !$0 { selected = nil } }
-            ),
+            confirmTitle,
+            isPresented: $showConfirm,
             titleVisibility: .visible
         ) {
-            Button("确认购买") {
-                if let level = selected { buy(level) }
-            }
-            Button("取消", role: .cancel) {}
+            Button("开通") { beginPayment() }
+            Button("取消", role: .cancel) { selected = nil }
         } message: {
-            Text("确认开通该等级会员？")
+            Text(confirmMessage)
         }
         .alert("输入支付密码", isPresented: $showPasswordPrompt) {
             SecureField("6 位支付密码", text: $password)
                 .keyboardType(.numberPad)
             Button("取消", role: .cancel) {}
-            Button("确认支付") {
-                if let level = pendingLevel {
-                    purchase(level, password: password)
-                }
-            }
+            Button("确认支付") { confirmPurchase() }
         } message: {
-            Text("购买会员需要验证支付密码")
-        }
-    }
-
-    private var balanceBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "dollarsign.circle.fill")
-                .foregroundColor(OCTheme.coin)
-            Text("我的橘子币")
-                .font(.system(size: 13))
-                .foregroundColor(OCTheme.secondaryText)
-            Spacer(minLength: 8)
-            Text(Formatters.coins(coins))
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(OCTheme.text)
-            NavigationLink {
-                WalletView()
-            } label: {
-                Text("去充值")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(OCTheme.primary)
+            if let passwordError {
+                Text(passwordError)
+            } else {
+                Text(payMessage)
             }
-            .buttonStyle(.plain)
         }
-        .padding(14)
-        .ocCardStyle()
+        .alert("设置支付密码", isPresented: $showSetupPassword) {
+            SecureField("6 位数字支付密码", text: $newPassword)
+                .keyboardType(.numberPad)
+            SecureField("再次输入", text: $confirmPassword)
+                .keyboardType(.numberPad)
+            Button("取消", role: .cancel) {}
+            Button("设置并开通") { setupAndPurchase() }
+        } message: {
+            if let setupError {
+                Text(setupError)
+            } else {
+                Text("开通会员需要先设置 6 位数字支付密码，设置后仅用于站内消费验证。")
+            }
+        }
     }
 
-    private func levelCard(_ level: VipLevel) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+    // MARK: - vip-header
+
+    /// 金色渐变头图（圆角 18、20/20 内边距）：图标 + 「橘子会员」16 Bold → 6 → 余额 12
+    /// → 10 → 已有会员显示徽章 + 「当前会员」/ 否则开通提示。
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
                 Image(systemName: "crown.fill")
-                    .foregroundColor(level.level > 0 ? OCTheme.gold : OCTheme.tertiaryText)
-                Text(level.name.isEmpty ? "VIP\(level.level)" : level.name)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(OCTheme.goldText)
-                if level.level == currentLevel {
-                    OCTag(text: "当前")
-                }
-                Spacer(minLength: 6)
-                if level.priceCoins > 0 {
-                    Text("\(Formatters.coins(level.priceCoins)) 币")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(OCTheme.goldText)
+                    .font(.system(size: 20))
+                    .foregroundColor(OCTheme.goldInk)
+                Text("橘子会员")
+                    .font(OCFont.bold(16))
+                    .foregroundColor(OCTheme.goldInk)
+                Spacer(minLength: 0)
+            }
+
+            Color.clear.frame(height: 6)
+            Text("余额 \(coins) 橘子币")
+                .font(OCFont.regular(12))
+                .foregroundColor(OCTheme.goldInk.opacity(0.85))
+
+            Color.clear.frame(height: 10)
+            HStack(spacing: 6) {
+                if currentLevel > 0 {
+                    OCVipBadge(level: currentLevel)
+                    Text("当前会员")
+                        .font(OCFont.medium(12))
+                        .foregroundColor(OCTheme.goldInk)
                 } else {
-                    Text("免费")
-                        .font(.system(size: 13))
-                        .foregroundColor(OCTheme.secondaryText)
+                    Text("开通会员，点亮等级昵称色与专属徽章")
+                        .font(OCFont.regular(12))
+                        .foregroundColor(OCTheme.goldInk)
                 }
+                Spacer(minLength: 0)
             }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OCTheme.goldVerticalGradient)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(14)
+    }
 
-            if level.durationDays > 0 {
-                Text("有效期 \(level.durationDays) 天")
-                    .font(.system(size: 12))
-                    .foregroundColor(OCTheme.secondaryText)
+    // MARK: - vip-benefits
+
+    /// 会员专属权益卡：圆角 16、14/4 外边距、16 内边距：标题行（17 金星 + 6 + 15 SemiBold）
+    /// → 4 → 副标题 11 → 10 → 4 行权益（30 圆角 10 橙奶油图标 + 10 + 13 文案 + 14 金勾）。
+    private var benefitsCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 17))
+                    .foregroundColor(OCTheme.gold)
+                Text("会员专属权益")
+                    .font(OCFont.semibold(15))
+                    .foregroundColor(OCTheme.text)
+                Spacer(minLength: 0)
             }
-            if !level.descriptionText.isEmpty {
-                Text(level.descriptionText)
-                    .font(.system(size: 12))
-                    .foregroundColor(OCTheme.secondaryText)
-            }
-            if !level.benefits.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(level.benefits.prefix(6).enumerated()), id: \.offset) { item in
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundColor(OCTheme.gold)
-                            Text(item.element)
-                                .font(.system(size: 12))
-                                .foregroundColor(OCTheme.text)
-                        }
+            Color.clear.frame(height: 4)
+            Text("等级越高，身份标识与人数上限越尊贵")
+                .font(OCFont.regular(11))
+                .foregroundColor(OCTheme.secondaryText)
+            Color.clear.frame(height: 10)
+
+            ForEach(Array(benefitItems.enumerated()), id: \.offset) { _, item in
+                HStack(spacing: 10) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(OCTheme.orangeSoft)
+                        Image(systemName: item.icon)
+                            .font(.system(size: 16))
+                            .foregroundColor(OCTheme.orange)
                     }
+                    .frame(width: 30, height: 30)
+                    Text(item.label)
+                        .font(OCFont.regular(13))
+                        .foregroundColor(OCTheme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14))
+                        .foregroundColor(OCTheme.gold)
                 }
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+    }
+
+    // MARK: - vip-{level}
+
+    /// 等级卡：徽章 + 6 + 16 SemiBold 名称 + 价格「N 币 / N 天」13 Medium 金
+    /// → 10 → 权益勾选行（13 橙勾 + 5 + 12）→ 描述 → 12 → 底部「续费/开通」胶囊。
+    private func levelCard(_ level: VipLevel) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                OCVipBadge(level: level.level)
+                Text(level.name.isEmpty ? "会员" : level.name)
+                    .font(OCFont.semibold(16))
+                    .foregroundColor(OCTheme.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("\(level.priceCoins) 币 / \(level.durationDays) 天")
+                    .font(OCFont.medium(13))
+                    .foregroundColor(OCTheme.gold)
             }
 
-            HStack {
+            Color.clear.frame(height: 10)
+            ForEach(Array(displayBenefits(level).enumerated()), id: \.offset) { _, label in
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 13))
+                        .foregroundColor(OCTheme.orange)
+                    Text(label)
+                        .font(OCFont.regular(12))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2)
+            }
+
+            if !level.descriptionText.isEmpty {
+                Color.clear.frame(height: 6)
+                Text(level.descriptionText)
+                    .font(OCFont.regular(12))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineSpacing(6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Color.clear.frame(height: 12)
+            HStack(spacing: 0) {
+                Text(currentLevel >= level.level ? "已拥有该等级权益" : "解锁更多权益")
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
                 Spacer(minLength: 0)
                 Button {
+                    guard level.isEnabled else { return }
                     selected = level
+                    showConfirm = true
                 } label: {
-                    Text(level.level == currentLevel ? "续费" : "购买")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 22)
-                        .frame(height: 32)
-                        .background(level.isEnabled ? OCTheme.goldGradient : LinearGradient(
-                            colors: [OCTheme.skeletonStrong, OCTheme.skeletonWeak],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ))
+                    Text(currentLevel > 0 ? "续费" : "开通")
+                        .font(OCFont.semibold(13))
+                        .foregroundColor(OCTheme.goldInk)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 7)
+                        .background(OCTheme.goldGradient)
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -180,15 +279,56 @@ struct VipShopView: View {
             }
         }
         .padding(16)
-        .background(OCTheme.cream)
-        .clipShape(RoundedRectangle(cornerRadius: OCTheme.cardRadius, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
     }
 
+    /// 旧版后台文案统一映射到当前会员权益说法（对齐 Android `displayBenefit`）。
+    private func displayBenefits(_ level: VipLevel) -> [String] {
+        level.benefits.compactMap { raw in
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            switch text {
+            case "金色昵称": return "等级昵称色"
+            case "专属标识": return "专属等级徽章"
+            case "至尊标识": return "至尊等级徽章"
+            case "至尊群特权": return "群人数与好友上限提升"
+            default:
+                if text.range(of: "^V\\d\\s*标识$", options: .regularExpression) != nil {
+                    return text.replacingOccurrences(of: "标识", with: "等级徽章")
+                }
+                return text
+            }
+        }
+    }
+
+    private var confirmTitle: String {
+        guard let level = selected else { return "开通会员" }
+        return "开通\(level.name.isEmpty ? "会员" : level.name)"
+    }
+
+    private var confirmMessage: String {
+        guard let level = selected else { return "" }
+        return "确认花费 \(level.priceCoins) 橘子币开通 \(level.durationDays) 天\(level.name.isEmpty ? "会员" : level.name)？"
+    }
+
+    private var payMessage: String {
+        guard let level = pendingLevel ?? selected else { return "" }
+        return "确认花费 \(level.priceCoins) 橘子币开通 \(level.durationDays) 天\(level.name.isEmpty ? "会员" : level.name)。"
+    }
+
+    // MARK: - 数据
+
     private func load() async {
-        loading = true
+        loading = levels.isEmpty
+        await app.loadPublicConfig()
         if let config = app.publicConfig, !config.vipLevels.isEmpty {
             levels = config.vipLevels.sorted { $0.sortOrder < $1.sortOrder }
             coins = app.me?.coinBalance ?? 0
+            errorText = nil
             loading = false
             return
         }
@@ -203,15 +343,34 @@ struct VipShopView: View {
         loading = false
     }
 
-    private func buy(_ level: VipLevel) {
+    private func beginPayment() {
+        guard let level = selected else { return }
+        pendingLevel = level
         password = ""
-        let needsPassword = app.me?.hasPaymentPasswordSet ?? false
-        if !needsPassword {
-            purchase(level, password: nil)
+        passwordError = nil
+        let needsSetup = app.me?.hasPaymentPasswordSet != true
+        if needsSetup {
+            newPassword = ""
+            confirmPassword = ""
+            setupError = nil
+        }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 260_000_000)
+            if needsSetup {
+                showSetupPassword = true
+            } else {
+                showPasswordPrompt = true
+            }
+        }
+    }
+
+    private func confirmPurchase() {
+        guard let level = pendingLevel, !submitting else { return }
+        guard Validators.paymentPassword(password) == nil else {
+            passwordError = "请输入 6 位支付密码"
             return
         }
-        pendingLevel = level
-        showPasswordPrompt = true
+        purchase(level, password: password)
     }
 
     private func purchase(_ level: VipLevel, password: String?) {
@@ -229,11 +388,56 @@ struct VipShopView: View {
                 }
                 if let newCoins = result.coins { coins = newCoins }
                 await app.refreshMe()
+                showPasswordPrompt = false
                 app.showToast("开通成功")
             } catch {
-                app.showToast(OCPageError.text(of: error))
+                let message = OCPageError.text(of: error)
+                let code = (error as? APIClientError)?.code ?? ""
+                if code == "PAYMENT_PASSWORD_NOT_SET" {
+                    showPasswordPrompt = false
+                    newPassword = ""
+                    confirmPassword = ""
+                    setupError = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 260_000_000)
+                        showSetupPassword = true
+                    }
+                } else if message.contains("支付密码") {
+                    passwordError = message
+                } else {
+                    app.showToast(message)
+                }
             }
             submitting = false
+        }
+    }
+
+    private func setupAndPurchase() {
+        guard let level = pendingLevel, !submitting else { return }
+        guard Validators.paymentPassword(newPassword) == nil else {
+            setupError = "支付密码必须为 6 位数字"
+            return
+        }
+        guard newPassword == confirmPassword else {
+            setupError = "两次输入的支付密码不一致"
+            return
+        }
+        submitting = true
+        let value = newPassword
+        Task {
+            do {
+                let _: PaymentPasswordResponse = try await APIClient.shared.post(
+                    "/me/payment-password",
+                    body: ["newPassword": value]
+                )
+                await app.refreshMe()
+                showSetupPassword = false
+                submitting = false
+                purchase(level, password: value)
+            } catch {
+                setupError = OCPageError.text(of: error)
+                submitting = false
+            }
         }
     }
 }

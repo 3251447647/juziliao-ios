@@ -31,67 +31,111 @@ struct NoticesView: View {
     }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                if items.isEmpty {
-                    OCContactsEmpty(icon: "bell.slash", title: "暂无\(title)")
-                        .padding(.top, 40)
-                } else {
-                    ForEach(items) { notice in
-                        noticeRow(notice)
-                        OCRowDivider(inset: 16)
+        content
+            .background(OCTheme.background)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(marking ? "处理中…" : "全部已读") {
+                        guard !marking else { return }
+                        marking = true
+                        Task {
+                            await app.markAllNoticesRead()
+                            marking = false
+                        }
                     }
+                    .font(OCFont.regular(14))
+                    .disabled(marking || items.isEmpty)
                 }
             }
-        }
-        .background(OCTheme.card)
-        .refreshable { await app.refreshNotices() }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button(marking ? "处理中…" : "全部已读") {
-                    guard !marking else { return }
-                    marking = true
-                    Task {
-                        await app.markAllNoticesRead()
-                        marking = false
-                    }
-                }
-                .font(OCFont.regular(14))
-                .disabled(marking || items.isEmpty)
-            }
-        }
-        .task { await app.refreshNotices() }
+            .toolbar(.hidden, for: .tabBar)
+            .task { await app.refreshNotices() }
     }
 
-    private func noticeRow(_ notice: Notice) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                if !notice.isRead {
-                    OCDot(size: 7)
+    @ViewBuilder
+    private var content: some View {
+        if items.isEmpty {
+            // Android: LazyColumn 内 fillParentMaxSize 的 EmptyState（居中）
+            OCContactsEmpty(
+                icon: "bell.slash",
+                title: "暂无\(title)",
+                hint: "系统消息与相关通知会出现在这里"
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(items) { notice in
+                        noticeRow(notice)
+                    }
+                    Color.clear.frame(height: 12)
                 }
-                Text(notice.title.isEmpty ? title : notice.title)
-                    .font(OCFont.medium(15))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                Text(TimeText.conversation(notice.createdAt))
-                    .font(OCFont.regular(11))
-                    .foregroundColor(OCTheme.secondaryText)
             }
-            if !notice.body.isEmpty {
-                Text(notice.body)
-                    .font(OCFont.regular(13))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            .refreshable { await app.refreshNotices() }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture { app.markNoticeRead(notice) }
+    }
+
+    /// Android `NoticeRow`：Surface(圆角 16) + padding(14/5)，内部 38 图标块 + 11 + 文本列。
+    private func noticeRow(_ notice: Notice) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(OCTheme.orangeSoft)
+                    Image(systemName: noticeIcon(notice.type))
+                        .font(OCFont.regular(20))
+                        .foregroundColor(OCTheme.orange)
+                }
+                .frame(width: 38, height: 38)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 0) {
+                        Text(notice.title.isEmpty ? "通知" : notice.title)
+                            .font(notice.isRead ? OCFont.regular(14) : OCFont.semibold(14))
+                            .foregroundColor(OCTheme.text)
+                            .lineLimit(1)
+                        if !notice.isRead {
+                            Circle()
+                                .fill(OCTheme.danger)
+                                .frame(width: 6, height: 6)
+                                .padding(.leading, 6)
+                        }
+                        Spacer(minLength: 8)
+                        Text(TimeText.conversation(notice.createdAt))
+                            .font(OCFont.regular(10))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineLimit(1)
+                    }
+                    if !notice.body.isEmpty {
+                        Text(notice.body)
+                            .font(OCFont.regular(13))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineSpacing(6)
+                            .lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, 4)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OCTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { app.markNoticeRead(notice) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 5)
+    }
+
+    private func noticeIcon(_ type: String) -> String {
+        switch type {
+        case "friend_request": return "person.badge.plus"
+        case "group_invite": return "person.3.fill"
+        case "group_notice": return "megaphone.fill"
+        default: return "bell.fill"
+        }
     }
 }

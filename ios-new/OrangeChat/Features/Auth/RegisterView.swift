@@ -455,6 +455,5 @@ struct InlineError: View {
                 .padding(.leading, 4)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .toolbar(.hidden, for: .tabBar)
     }
 }

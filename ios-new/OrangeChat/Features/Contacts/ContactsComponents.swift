@@ -83,7 +83,8 @@ struct OCContactsSearchRow: View {
 
 // MARK: - 入口行
 
-/// Android `ContactEntryRow`：34 图标块（圆角 10、橙底、19 图标）+ 15 标题 + 17 箭头。
+/// Android `ContactEntryRow`：34 图标块（圆角 10、橙底、19 图标）+ 15 标题 + 角标 + 17 箭头。
+/// 行内顺序：图标块 → 11 间距 → 标题(weight) → 可选角标 → 6 → 箭头；上下 8、左右 14/10。
 struct OCContactEntryRow<Trailing: View>: View {
     var icon: String
     var title: String
@@ -119,6 +120,7 @@ struct OCContactEntryRow<Trailing: View>: View {
         .padding(.trailing, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
+        .background(OCTheme.card)
         .contentShape(Rectangle())
     }
 }
@@ -127,6 +129,29 @@ extension OCContactEntryRow where Trailing == EmptyView {
     init(icon: String, title: String, showsChevron: Bool = true) {
         self.init(icon: icon, title: title, showsChevron: showsChevron) {
             EmptyView()
+        }
+    }
+}
+
+// MARK: - 顶栏标题（Android PageScaffold title + subtitle）
+
+/// Android `AppTopBar`：17 SemiBold 标题 + 下方 11 辅助色副标题，居中两行。
+struct OCNavTitle: View {
+    let title: String
+    var subtitle: String? = nil
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(title)
+                .font(OCFont.semibold(17))
+                .foregroundColor(OCTheme.text)
+                .lineLimit(1)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .lineLimit(1)
+            }
         }
     }
 }
@@ -180,12 +205,14 @@ struct OCLetterIndexBar: View {
 
 // MARK: - 好友行
 
-/// Android `FriendRow`：48 头像（圆角 14）+ 15 Medium 昵称 + 12 副标题，行高 64。
+/// Android `FriendRow`：头像 48（圆角 14）+ 12 间距 + 昵称/VIP 角标 + 3 + 在线点与签名；上下 8、左 16 右 18。
+/// 分割线左缩 76 由页面负责。
 struct OCFriendRow: View {
     let user: User
     var name: String? = nil
     var badge: Int = 0
     var showsChevron: Bool = false
+    var background: Color = OCTheme.card
 
     private var subtitle: String {
         let signature = (user.signature ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -209,7 +236,8 @@ struct OCFriendRow: View {
                 vipLevel: user.effectiveVipLevel,
                 pretty: user.isPretty
             )
-            VStack(alignment: .leading, spacing: 3) {
+            // Android: Column { Row(昵称 + 角标); Spacer(3); Row(在线点 + 签名) }
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
                     Text(name ?? user.displayName)
                         .font(OCFont.medium(15))
@@ -222,6 +250,7 @@ struct OCFriendRow: View {
                             OCTag(text: premiumTag)
                         }
                     }
+                    Spacer(minLength: 0)
                 }
                 HStack(spacing: 5) {
                     if user.online == true {
@@ -235,7 +264,9 @@ struct OCFriendRow: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
+                .padding(.top, 3)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if badge > 0 {
                 OCContactBadge(count: badge)
             }
@@ -249,7 +280,7 @@ struct OCFriendRow: View {
         .padding(.trailing, 18)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(OCTheme.card)
+        .background(background)
         .contentShape(Rectangle())
     }
 }
@@ -260,6 +291,7 @@ struct OCFriendRow: View {
 struct OCGroupChatRow: View {
     let conversation: Conversation
     var showsChevron: Bool = false
+    var background: Color = OCTheme.card
 
     private var pretty: Bool { conversation.groupHasPretty ?? false }
 
@@ -278,7 +310,7 @@ struct OCGroupChatRow: View {
                 isGroup: true,
                 pretty: pretty
             )
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 3) {
                     Text(conversation.displayTitle)
                         .font(OCFont.medium(15))
@@ -287,12 +319,15 @@ struct OCGroupChatRow: View {
                     if pretty {
                         OCGroupPrettyTag()
                     }
+                    Spacer(minLength: 0)
                 }
                 Text(subtitle)
                     .font(OCFont.regular(12))
                     .foregroundColor(OCTheme.secondaryText)
                     .lineLimit(1)
+                    .padding(.top, 3)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 8)
             if conversation.unread > 0 {
                 OCContactBadge(count: conversation.unread)
@@ -307,7 +342,7 @@ struct OCGroupChatRow: View {
         .padding(.trailing, 18)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(OCTheme.card)
+        .background(background)
         .contentShape(Rectangle())
     }
 }
@@ -348,6 +383,8 @@ struct OCContactGroupRow: View {
     var countText: String
     var icon: String
     var showsChevron: Bool = true
+    /// Android `ContactGroupRow` 的 end padding 是 8；带「更多」按钮时由外层承担这段留白。
+    var trailing: CGFloat = 8
 
     var body: some View {
         HStack(spacing: 12) {
@@ -377,7 +414,7 @@ struct OCContactGroupRow: View {
             }
         }
         .padding(.leading, 16)
-        .padding(.trailing, 8)
+        .padding(.trailing, trailing)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .background(OCTheme.card)
@@ -771,7 +808,7 @@ struct OCEmptyStateLink<Destination: View>: View {
     }
 }
 
-/// Android `ContactEmptyHint`：34 淡图标 + 13 标题 + 13 橙色动作（列表内联）。
+/// Android `ContactEmptyHint`：34 淡图标 + 13 标题 + 13 橙色动作（列表内联，居中）。
 struct OCContactEmptyHint: View {
     var icon: String
     let title: String

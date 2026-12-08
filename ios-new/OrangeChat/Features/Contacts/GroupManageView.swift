@@ -233,6 +233,7 @@ struct GroupManageView: View {
     private var content: some View {
         if loading && detail == nil {
             OCLoadingView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let detail {
             if banned {
                 bannedContent(detail)
@@ -246,6 +247,7 @@ struct GroupManageView: View {
                     await loadRequests()
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -260,7 +262,7 @@ struct GroupManageView: View {
                             Text("入群申请")
                                 .font(OCFont.semibold(15))
                                 .foregroundColor(OCTheme.text)
-                            Spacer(minLength: 8)
+                            Spacer(minLength: 0)
                             Text("\(pendingRequests.count) 条待处理")
                                 .font(OCFont.regular(12))
                                 .foregroundColor(OCTheme.secondaryText)
@@ -321,7 +323,6 @@ struct GroupManageView: View {
                             }
                         }
                     }
-                    .padding(.bottom, 12)
                 }
 
                 OCSectionLabel(title: "群资料")
@@ -413,6 +414,7 @@ struct GroupManageView: View {
                     )
                     OCRowDivider(inset: 0)
                     OCManageSwitchRow(
+                        icon: "bell.slash.fill",
                         title: "消息免打扰",
                         subtitle: "开启后新消息不再提醒",
                         isOn: Binding(
@@ -457,7 +459,7 @@ struct GroupManageView: View {
                         .font(OCFont.regular(15))
                         .foregroundColor(OCTheme.danger)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 52)
+                        .padding(.vertical, 16)
                         .background(OCTheme.card)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -467,6 +469,10 @@ struct GroupManageView: View {
                 Color.clear.frame(height: 26)
             }
             .padding(.horizontal, 14)
+        }
+        .refreshable {
+            await load(force: true)
+            await loadRequests()
         }
     }
 
@@ -482,6 +488,7 @@ struct GroupManageView: View {
 
     private func joinRequestRow(_ request: GroupJoinRequest) -> some View {
         let user = request.user ?? User()
+        // Android `JoinRequestManageRow`：Row(16/9) → 36 头像(圆角 11) → 9 → 文本列 → 拒绝 + 同意。
         return HStack(spacing: 9) {
             OCAvatar(url: user.avatar, size: 36, corner: 11, name: user.displayName)
             VStack(alignment: .leading, spacing: 0) {
@@ -495,11 +502,14 @@ struct GroupManageView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            OCSmallActionButton(title: "拒绝", filled: false, enabled: handlingRequest == nil) {
-                handleJoinRequest(request, approve: false)
-            }
-            OCSmallActionButton(title: "同意", enabled: handlingRequest == nil) {
-                handleJoinRequest(request, approve: true)
+            // Android `JoinRequestManageRow`：拒绝 + 6 + 同意。
+            HStack(spacing: 6) {
+                OCSmallActionButton(title: "拒绝", filled: false, enabled: handlingRequest == nil) {
+                    handleJoinRequest(request, approve: false)
+                }
+                OCSmallActionButton(title: "同意", enabled: handlingRequest == nil) {
+                    handleJoinRequest(request, approve: true)
+                }
             }
         }
         .padding(.horizontal, 16)

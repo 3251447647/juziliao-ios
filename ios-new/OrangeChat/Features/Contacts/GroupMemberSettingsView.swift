@@ -96,12 +96,15 @@ struct GroupMemberSettingsView: View {
     private var content: some View {
         if loading && detail == nil {
             OCLoadingView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if memberHidden {
+            // Android: EmptyState(fillMaxSize, Center)
             OCContactsEmpty(
                 icon: "person.crop.circle.badge.questionmark",
                 title: "该成员信息已隐藏",
                 hint: "该群开启了成员信息隐藏，无法查看该成员的群资料"
             )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else if let member {
             memberScroll(member)
         } else {
@@ -269,7 +272,7 @@ struct GroupMemberSettingsView: View {
                 Text("禁言")
                     .font(OCFont.semibold(15))
                     .foregroundColor(OCTheme.text)
-                Spacer(minLength: 8)
+                Spacer(minLength: 0)
                 Text(
                     member.isMuted
                         ? "禁言至 \(TimeText.full(member.mutedUntil ?? 0))"
@@ -348,7 +351,7 @@ struct GroupMemberSettingsView: View {
             ) {
                 showBlacklistDialog = true
             }
-            OCRowDivider(inset: 16)
+            OCRowDivider(inset: 16, trailing: 16)
             dangerRow(
                 icon: "person.badge.minus",
                 title: "移出本群",

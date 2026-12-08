@@ -45,6 +45,7 @@ struct GroupJoinRequestsView: View {
                 title: "暂无待处理的入群申请",
                 hint: "新的申请会显示在这里"
             )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else {
             requestList
         }

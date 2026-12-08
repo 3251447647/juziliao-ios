@@ -191,6 +191,8 @@ enum Endpoints {
         static func momentComments(_ id: Int) -> String { "/moments/\(id)/comments" }
         static func user(_ id: Int) -> String { "/users/\(id)" }
         static func userMoments(_ id: Int) -> String { "/users/\(id)/moments" }
+        static func userShare(_ id: Int) -> String { "/users/\(id)/share" }
+        static func userReport(_ id: Int) -> String { "/users/\(id)/report" }
     }
 
     // MARK: - 内部

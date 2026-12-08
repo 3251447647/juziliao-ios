@@ -8,6 +8,7 @@ struct NewFriendsView: View {
     @State private var tab = 0
     @State private var handlingId: Int?
     @State private var loading = true
+    @State private var errorText: String?
 
     private var incoming: [FriendRequest] {
         app.incomingRequests.sorted { ($0.createdAt ?? 0) > ($1.createdAt ?? 0) }
@@ -28,6 +29,7 @@ struct NewFriendsView: View {
             tabBar
             content
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(OCTheme.background)
         .navigationTitle("新的朋友")
         .navigationBarTitleDisplayMode(.inline)
@@ -42,12 +44,19 @@ struct NewFriendsView: View {
                     Button {
                         tab = index
                     } label: {
-                        Text(item.1 > 0 ? "\(item.0) (\(item.1))" : item.0)
-                            .font(tab == index ? OCFont.semibold(14) : OCFont.regular(14))
-                            .foregroundColor(tab == index ? OCTheme.orange : OCTheme.secondaryText)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 48)
-                            .contentShape(Rectangle())
+                        // Android `TabRow`：48 高 + 选中项底部 2 高橙色指示线（宽度=标题宽度）。
+                        VStack(spacing: 0) {
+                            Text(item.1 > 0 ? "\(item.0) (\(item.1))" : item.0)
+                                .font(tab == index ? OCFont.semibold(14) : OCFont.regular(14))
+                                .foregroundColor(tab == index ? OCTheme.orange : OCTheme.secondaryText)
+                                .frame(maxHeight: .infinity)
+                            Rectangle()
+                                .fill(tab == index ? OCTheme.orange : Color.clear)
+                                .frame(height: 2)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -62,6 +71,11 @@ struct NewFriendsView: View {
         if loading && current.isEmpty {
             OCLoadingView()
                 .frame(maxHeight: .infinity)
+        } else if let errorText, current.isEmpty {
+            OCErrorView(message: errorText) {
+                Task { await reload() }
+            }
+            .frame(maxHeight: .infinity)
         } else if current.isEmpty {
             emptyState
         } else {
@@ -88,10 +102,10 @@ struct NewFriendsView: View {
             ) {
                 AddFriendView()
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else {
             OCContactsEmpty(icon: "person.badge.plus", title: "还没有发出的申请")
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
     }
 
@@ -103,7 +117,7 @@ struct NewFriendsView: View {
                 NavigationLink {
                     UserProfileView(userId: user.id)
                 } label: {
-                    HStack(spacing: 11) {
+                    HStack(spacing: 0) {
                         OCAvatar(
                             url: user.avatar,
                             size: 46,
@@ -112,7 +126,7 @@ struct NewFriendsView: View {
                             vipLevel: user.effectiveVipLevel,
                             pretty: user.isPretty
                         )
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 0) {
                             HStack(spacing: 4) {
                                 Text(user.displayName)
                                     .font(OCFont.medium(15))
@@ -123,12 +137,17 @@ struct NewFriendsView: View {
                                 } else if user.effectiveVipLevel > 0 {
                                     OCTag(text: "VIP\(user.effectiveVipLevel)")
                                 }
+                                Spacer(minLength: 0)
                             }
+                            // Android: 昵称行后 Spacer(2) + 11 号橘子号
                             Text("橘子号 \(user.orangeNumber)")
                                 .font(OCFont.regular(11))
                                 .foregroundColor(OCTheme.secondaryText)
+                                .padding(.top, 2)
                         }
-                        Spacer(minLength: 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 11)
+                        .padding(.trailing, 8)
                     }
                     .contentShape(Rectangle())
                 }
@@ -216,9 +235,19 @@ struct NewFriendsView: View {
         }
     }
 
+    @MainActor
     private func reload() async {
-        loading = true
-        await app.refreshRequests()
+        if current.isEmpty { loading = true }
+        do {
+            let response: FriendRequestsResponse = try await APIClient.shared.get(
+                Endpoints.Path.friendRequests
+            )
+            app.incomingRequests = response.incoming
+            app.outgoingRequests = response.outgoing
+            errorText = nil
+        } catch {
+            if current.isEmpty { errorText = OCPageError.text(of: error) }
+        }
         loading = false
     }
 }

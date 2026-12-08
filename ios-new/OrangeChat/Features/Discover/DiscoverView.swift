@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// 发现：朋友圈、邀请好友。
-/// 对齐 Android `DiscoverScreen`：整行白色卡片、40dp 图标块、页面底部说明与版本号。
+/// 结构对齐 Android `DiscoverScreen`：顶栏「发现」+ 下拉刷新 + 只有两个整条白色入口卡
+/// （朋友圈整条卡片，邀请好友上方留 10 间距），页尾一句说明 + 版本号。没有搜索框与扫码入口。
 struct DiscoverView: View {
     @EnvironmentObject private var app: AppState
 
@@ -11,8 +12,7 @@ struct DiscoverView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                momentsRow
-                    .background(OCTheme.card)
+                momentsCard
 
                 inviteRow
                     .background(OCTheme.card)
@@ -45,182 +45,97 @@ struct DiscoverView: View {
 
     // MARK: - 朋友圈
 
-    private var momentsRow: some View {
+    private var momentsCard: some View {
         NavigationLink {
             MomentsView()
         } label: {
-            OCFeatureRow(
-                icon: "photo.on.rectangle",
-                tint: OCTheme.orange,
-                title: "朋友圈",
-                subtitle: "看看好友们的新鲜事"
-            ) {
+            HStack(spacing: 11) {
+                OCIconSquare(
+                    icon: "photo.on.rectangle",
+                    tint: OCTheme.orange,
+                    size: 40,
+                    corner: 13,
+                    iconSize: 23,
+                    fill: OCTheme.orangeSoft
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("朋友圈")
+                        .font(OCFont.titleMedium)
+                        .foregroundColor(OCTheme.text)
+                        .lineLimit(1)
+                    Text("看看好友们的新鲜事")
+                        .font(OCFont.captionSmall)
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
                 if let me = app.me {
                     OCAvatar(
                         url: me.avatar,
                         size: 30,
                         corner: 15,
-                        name: me.displayName,
-                        vipLevel: 0,
-                        pretty: false
+                        name: me.displayName
                     )
                 }
                 if notificationUnread > 0 {
                     OCCountBadge(count: notificationUnread)
+                        .padding(.leading, 6)
                 } else if momentDot {
                     OCBadgeDot()
+                        .padding(.leading, 6)
                 }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 18)
+                    .padding(.leading, 4)
             }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 15)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture().onEnded {
             app.clearMomentDot()
         })
+        .background(OCTheme.card)
     }
 
     // MARK: - 邀请好友
 
     private var inviteRow: some View {
         NavigationLink {
-            InviteView()
+            MeInviteView()
         } label: {
-            OCFeatureRow(
-                icon: "gift.fill",
-                tint: OCTheme.orange,
-                title: "邀请好友",
-                subtitle: "邀请好友注册，领会员与靓号奖励",
-                titleWeight: .medium
-            )
+            HStack(spacing: 11) {
+                OCIconSquare(
+                    icon: "gift.fill",
+                    tint: OCTheme.orange,
+                    size: 40,
+                    corner: 13,
+                    iconSize: 23,
+                    fill: OCTheme.orangeSoft
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("邀请好友")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(OCTheme.text)
+                        .lineLimit(1)
+                    Text("邀请好友注册，领会员与靓号奖励")
+                        .font(OCFont.captionSmall)
+                        .foregroundColor(OCTheme.secondaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 18)
+            }
+            .padding(.horizontal, 15)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// 邀请好友：展示邀请码 / 邀请链接，可复制。
-/// 对齐 Android `InviteScreen`：奶油底奖励横幅 + 分组卡片 + 底部胶囊按钮。
-struct InviteView: View {
-    @EnvironmentObject private var app: AppState
-    @State private var code = ""
-    @State private var link = ""
-    @State private var loading = true
-
-    private struct Summary: Decodable {
-        var code: String?
-        var link: String?
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                banner
-
-                OCSectionCard(corner: OCTheme.cardRadius) {
-                    VStack(spacing: 0) {
-                        if loading {
-                            OCLoadingView(text: "正在获取邀请信息…")
-                        } else {
-                            valueRow(title: "我的邀请码", value: code.isEmpty ? "暂未获取" : code)
-                            OCDivider(inset: 16)
-                            valueRow(title: "邀请链接", value: link.isEmpty ? "暂未获取" : link)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Button {
-                    UIPasteboard.general.string = code
-                    app.showToast("邀请码已复制")
-                } label: {
-                    Text("复制邀请码")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(OCTheme.gradient)
-                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(code.isEmpty)
-                .opacity(code.isEmpty ? 0.55 : 1)
-
-                Button {
-                    UIPasteboard.general.string = link
-                    app.showToast("邀请链接已复制")
-                } label: {
-                    Text("复制邀请链接")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(OCTheme.orangeDeep)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(OCTheme.orangeSoft)
-                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(link.isEmpty)
-                .opacity(link.isEmpty ? 0.55 : 1)
-            }
-            .padding(14)
-        }
-        .background(OCTheme.background)
-        .navigationTitle("邀请好友")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
-        .task { await load() }
-    }
-
-    private var banner: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "gift.fill")
-                .font(.system(size: 34))
-                .foregroundColor(OCTheme.gold)
-            Text("邀请好友加入橘子聊")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(OCTheme.creamInk)
-            Text("填写你的邀请码注册，好友自动成为你的好友")
-                .font(.system(size: 12))
-                .foregroundColor(OCTheme.creamMuted)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 22)
-        .background(OCTheme.creamSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(OCTheme.creamBorder, lineWidth: 1)
-        )
-    }
-
-    private func valueRow(title: String, value: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Text(title)
-                .font(.system(size: 14))
-                .foregroundColor(OCTheme.text)
-                .frame(width: 84, alignment: .leading)
-            Text(value)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(OCTheme.secondaryText)
-                .lineLimit(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-    }
-
-    private func load() async {
-        do {
-            let summary: Summary = try await APIClient.shared.get("/invite/summary")
-            code = (summary.code ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            link = (summary.link ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if code.isEmpty, let orange = app.me?.orangeId {
-                code = orange
-            }
-        } catch {
-            if let orange = app.me?.orangeId {
-                code = orange
-            }
-        }
-        loading = false
     }
 }

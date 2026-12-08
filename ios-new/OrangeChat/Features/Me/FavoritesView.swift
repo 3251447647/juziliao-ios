@@ -1,13 +1,17 @@
 import SwiftUI
 
-/// 收藏项无 id 冲突风险，但 Alert(item:) 需要 Identifiable，这里提供一个轻量包装。
+/// 收藏项无 id 冲突风险，但弹窗需要 Identifiable，这里提供一个轻量包装。
 private struct FavoriteDeleteBox: Identifiable {
     let item: FavoriteItem
 
     var id: String { "\(item.id)-\(item.message.id)" }
 }
 
-/// 我的收藏：收藏的消息列表，可取消收藏。
+/// 我的收藏：与 Android `FavoritesScreen` 对齐。
+///
+/// 列表上下 8 内边距；每行白底 14/12：42 类型图标块（圆角 11）+ 10
+/// → 会话标题 14 Medium + 6 + 时间 10 → 3 → 预览 13 两行 → 「取消收藏」11；
+/// 行与行之间 0.5 分割线（左边距 70）；末尾 footer（加载中 / 没有更多了）。
 struct FavoritesView: View {
     @EnvironmentObject private var app: AppState
 
@@ -18,7 +22,7 @@ struct FavoritesView: View {
     @State private var errorText: String?
     @State private var pendingDelete: FavoriteDeleteBox?
 
-    private let pageSize = 20
+    private let pageSize = 30
 
     var body: some View {
         ScrollView {
@@ -26,7 +30,9 @@ struct FavoritesView: View {
                 if loading && items.isEmpty {
                     OCLoadingView()
                 } else if let errorText, items.isEmpty {
-                    OCErrorView(message: errorText, retry: { Task { await loadFirstPage() } })
+                    OCErrorView(message: errorText) {
+                        Task { await loadFirstPage() }
+                    }
                 } else if items.isEmpty {
                     OCEmptyState(
                         icon: "bubble.left",
@@ -41,21 +47,10 @@ struct FavoritesView: View {
                             .frame(height: 0.5)
                             .padding(.leading, 70)
                     }
-                    if hasMore {
-                        Button {
-                            Task { await loadMore() }
-                        } label: {
-                            Text(loadingMore ? "加载中…" : "加载更多")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(OCTheme.orange)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(loadingMore)
-                    }
+                    footer
                 }
             }
+            .padding(.vertical, 8)
         }
         .background(OCTheme.background)
         .navigationTitle("我的收藏")
@@ -80,55 +75,84 @@ struct FavoritesView: View {
         }
     }
 
-    /// 收藏行：42dp 类型图标块（圆角 11）+ 标题 14 Medium + 时间 10 + 预览 13 + 「取消收藏」。
+    @ViewBuilder
+    private var footer: some View {
+        if loadingMore {
+            OCLoadingView(text: "加载中…")
+        } else if hasMore {
+            Button {
+                Task { await loadMore() }
+            } label: {
+                Text("加载更多")
+                    .font(OCFont.medium(13))
+                    .foregroundColor(OCTheme.orange)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text("没有更多了")
+                .font(OCFont.regular(11))
+                .foregroundColor(OCTheme.tertiaryText)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+        }
+    }
+
+    /// FavoriteRow：42 类型图标块（圆角 11）+ 10 + 标题/时间 + 预览 + 「取消收藏」11。
     private func favoriteRow(_ item: FavoriteItem) -> some View {
         let message = item.message
-        return HStack(spacing: 10) {
+        return HStack(spacing: 0) {
             NavigationLink {
                 FavoriteDetailView(favorite: item) { removedId in
                     items.removeAll { $0.id == removedId }
                 }
             } label: {
-                HStack(spacing: 10) {
+                HStack(spacing: 0) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .fill(OCTheme.background)
                         Image(systemName: favoriteIcon(message.type))
-                            .font(.system(size: 19))
+                            .font(.system(size: 20))
                             .foregroundColor(OCTheme.orange)
                     }
                     .frame(width: 42, height: 42)
 
-                    VStack(alignment: .leading, spacing: 3) {
+                    Color.clear.frame(width: 10, height: 1)
+
+                    VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 6) {
-                            Text(item.conversationTitle?.isEmpty == false ? (item.conversationTitle ?? "") : "聊天")
-                                .font(.system(size: 14, weight: .medium))
+                            Text(conversationTitle(item))
+                                .font(OCFont.medium(14))
                                 .foregroundColor(OCTheme.text)
                                 .lineLimit(1)
-                            Spacer(minLength: 6)
+                            Spacer(minLength: 0)
                             Text(TimeText.conversation(item.createdAt ?? message.createdAt))
-                                .font(.system(size: 10))
+                                .font(OCFont.regular(10))
                                 .foregroundColor(OCTheme.secondaryText)
                         }
+                        Color.clear.frame(height: 3)
                         Text(favoritePreview(message))
-                            .font(.system(size: 13))
+                            .font(OCFont.regular(13))
                             .foregroundColor(OCTheme.secondaryText)
                             .lineLimit(2)
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
+            Color.clear.frame(width: 6, height: 1)
+
             Button {
                 pendingDelete = FavoriteDeleteBox(item: item)
             } label: {
                 Text("取消收藏")
-                    .font(.system(size: 11))
+                    .font(OCFont.regular(11))
                     .foregroundColor(OCTheme.secondaryText)
-                    .padding(.horizontal, 4)
                     .frame(height: 30)
             }
             .buttonStyle(.plain)
@@ -136,6 +160,11 @@ struct FavoritesView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(OCTheme.card)
+    }
+
+    private func conversationTitle(_ item: FavoriteItem) -> String {
+        let value = (item.conversationTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? "聊天" : value
     }
 
     private func favoriteIcon(_ type: String) -> String {
@@ -150,46 +179,6 @@ struct FavoritesView: View {
     private func favoritePreview(_ message: Message) -> String {
         let value = preview(message).trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? "[消息]" : value
-    }
-
-    @ViewBuilder
-    private func content(_ message: Message) -> some View {
-        switch message.type {
-        case "image":
-            favoriteImage(message)
-        case "voice":
-            Label("语音 \(TimeText.duration(message.duration ?? 0))", systemImage: "waveform")
-                .font(.system(size: 13))
-                .foregroundColor(OCTheme.text)
-        case "video":
-            Label("视频", systemImage: "video.fill")
-                .font(.system(size: 13))
-                .foregroundColor(OCTheme.text)
-        default:
-            Text(preview(message))
-                .font(.system(size: 14))
-                .foregroundColor(OCTheme.text)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func favoriteImage(_ message: Message) -> some View {
-        let url = message.mediaUrl ?? MediaContent.mediaURL(from: message.content)
-        return AsyncImage(url: Endpoints.mediaURL(url)) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else {
-                ZStack {
-                    OCTheme.fieldBackground
-                    Image(systemName: "photo")
-                        .foregroundColor(OCTheme.tertiaryText)
-                }
-            }
-        }
-        .frame(height: 150)
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func preview(_ message: Message) -> String {
@@ -207,7 +196,7 @@ struct FavoritesView: View {
                 query: ["limit": "\(pageSize)"]
             )
             items = page.favorites
-            hasMore = page.hasMore
+            hasMore = page.hasMore && !page.favorites.isEmpty
             errorText = nil
         } catch {
             errorText = OCPageError.text(of: error)

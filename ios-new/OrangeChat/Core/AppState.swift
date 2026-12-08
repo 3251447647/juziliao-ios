@@ -564,10 +564,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    func sendFriendRequest(to userId: Int, message: String) async throws -> FriendRequest {
+    func sendFriendRequest(to userId: Int, message: String, answer: String? = nil) async throws -> FriendRequest {
         var body: APIClient.JSONBody = ["toUserId": userId]
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty { body["message"] = text }
+        if let answer, !answer.isEmpty { body["answer"] = answer }
         let response: FriendRequestResponse = try await api.post(Endpoints.Path.friendRequests, body: body)
         outgoingRequests.insert(response.request, at: 0)
         return response.request

@@ -50,14 +50,19 @@ struct MomentComposerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("取消") { onFinish(nil) }
-                        .font(.system(size: 15))
-                        .foregroundColor(OCTheme.text)
-                        .disabled(submitting)
+                    Button {
+                        if !submitting { onFinish(nil) }
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(OCTheme.text)
+                    }
+                    .disabled(submitting)
+                    .accessibilityLabel("返回")
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: submit) {
-                        Text(submitting ? "发表中…" : "发表")
+                        Text("发表")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(canSubmit && !submitting ? OCTheme.orange : OCTheme.secondaryText)
                     }
@@ -104,7 +109,7 @@ struct MomentComposerView: View {
                     .foregroundColor(OCTheme.text)
                     .lineSpacing(22 - 15 - 2)
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: 110)
+                    .frame(minHeight: 88, maxHeight: 154)
                     .onChange(of: text) { value in
                         text = clampedText(value)
                     }
@@ -122,58 +127,44 @@ struct MomentComposerView: View {
     }
 
     private var grid: some View {
-        GeometryReader { proxy in
-            let side = (proxy.size.width - 12) / 3
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(0..<rowCount, id: \.self) { row in
-                    HStack(spacing: 6) {
-                        ForEach(0..<3, id: \.self) { column in
-                            let index = row * 3 + column
-                            if index < images.count {
-                                imageCell(images[index], index: index)
-                                    .frame(width: side, height: side)
-                            } else if index == images.count && images.count < maxImages {
-                                addCell
-                                    .frame(width: side, height: side)
-                            } else {
-                                Color.clear.frame(width: side, height: side)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
+        LazyVGrid(
+            columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3),
+            alignment: .leading,
+            spacing: 6
+        ) {
+            ForEach(Array(images.enumerated()), id: \.offset) { pair in
+                imageCell(pair.element, index: pair.offset)
+            }
+            if images.count < maxImages {
+                addCell
             }
         }
-        .aspectRatio(3.0 * 3 / (3.0 * CGFloat(rowCount) + 0.5 * CGFloat(rowCount - 1)), contentMode: .fit)
-    }
-
-    private var rowCount: Int {
-        let cells = images.count + (images.count < maxImages ? 1 : 0)
-        return max(1, (cells + 2) / 3)
     }
 
     private func imageCell(_ image: UIImage, index: Int) -> some View {
-        ZStack(alignment: .topTrailing) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-            Button {
-                guard index < images.count else { return }
-                images.remove(at: index)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(OCTheme.card)
-                    .frame(width: 20, height: 20)
-                    .background(OCTheme.scrimStrong)
-                    .clipShape(Circle())
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
             }
-            .buttonStyle(.plain)
-            .padding(4)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    guard index < images.count else { return }
+                    images.remove(at: index)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(OCTheme.card)
+                        .frame(width: 20, height: 20)
+                        .background(Color.black.opacity(0.6))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(4)
+            }
     }
 
     private var addCell: some View {
@@ -182,13 +173,17 @@ struct MomentComposerView: View {
             maxSelectionCount: maxImages - images.count,
             matching: .images
         ) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(OCTheme.separator, lineWidth: 1)
-                Image(systemName: "plus")
-                    .font(.system(size: 28, weight: .regular))
-                    .foregroundColor(OCTheme.secondaryText)
-            }
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(OCTheme.separator, lineWidth: 1)
+                        Image(systemName: "plus")
+                            .font(.system(size: 28, weight: .regular))
+                            .foregroundColor(OCTheme.secondaryText)
+                    }
+                }
         }
     }
 

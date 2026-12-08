@@ -157,8 +157,10 @@ enum MeAccountVault {
 
 // MARK: - 切换账号
 
-/// 多账号切换：点击账号替换 SessionStore 的 token 与用户快照。
-/// 服务端 logout 会作废当前账号全部 token，因此「添加账号」后当前账号需要重新登录。
+/// 与 Android `AccountSwitchScreen` 对齐：
+/// 内容区 16 内边距 / 10 间距，提示行 → 账号卡列表（52 圆头像 / 15.5 SemiBold / 当前胶囊 /
+/// 橘子号 12 / 右侧删除 32）；底部固定「添加账号」+ 说明。
+/// 添加账号时的全屏遮罩与居中卡片（进度 24 + 12 文字）也按 Android 实现。
 struct AccountSwitchView: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
@@ -173,49 +175,73 @@ struct AccountSwitchView: View {
     private var busy: Bool { switchingId != nil || adding }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                Text("点击账号即可切换，本地聊天记录按账号隔离。")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.secondaryText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 2)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if accounts.isEmpty {
+                        OCEmptyState(
+                            icon: "person.fill",
+                            title: "还没有可切换的账号",
+                            subtitle: "登录其他账号后会自动出现在这里"
+                        )
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                    } else {
+                        Text("点击账号即可切换，本地聊天记录会按会话保留")
+                            .font(OCFont.regular(11))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .padding(.leading, 2)
+                            .padding(.bottom, 2)
 
-                if accounts.isEmpty {
-                    OCEmptyState(
-                        icon: "person.crop.circle.badge.questionmark",
-                        title: "还没有可切换的账号",
-                        subtitle: "登录其他账号后会自动出现在这里"
-                    )
-                    .padding(.top, 40)
-                } else {
-                    ForEach(accounts) { account in
-                        accountRow(account)
+                        ForEach(accounts) { account in
+                            accountCard(account)
+                        }
                     }
                 }
-
-                VStack(spacing: 6) {
-                    OCPrimaryButton(
-                        title: adding ? "正在退出…" : "添加账号",
-                        loading: adding,
-                        enabled: !busy,
-                        action: addAccount
-                    )
-                    Text("添加账号会退出当前登录并回到登录页，账号列表不会清空。")
-                        .font(.system(size: 11))
-                        .foregroundColor(OCTheme.secondaryText)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(.top, 14)
+                .padding(16)
             }
-            .padding(16)
-            .padding(.bottom, 26)
+
+            // bottomBar：白底 + 16/12 内边距的「添加账号」与说明。
+            VStack(spacing: 6) {
+                OCPrimaryButton(
+                    title: adding ? "正在退出…" : "添加账号",
+                    loading: adding,
+                    enabled: !busy,
+                    action: addAccount
+                )
+                Text("添加账号会返回登录页，登录成功后自动加入此列表")
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(OCTheme.card)
         }
         .background(OCTheme.background)
         .navigationTitle("切换账号")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .task { reload() }
+        .overlay {
+            if adding {
+                ZStack {
+                    Color.black.opacity(0.2)
+                    VStack(spacing: 10) {
+                        ProgressView()
+                            .scaleEffect(1.1)
+                            .tint(OCTheme.orange)
+                        Text("正在退出当前账号…")
+                            .font(OCFont.regular(12))
+                            .foregroundColor(OCTheme.secondaryText)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 18)
+                    .background(OCTheme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+            }
+        }
         .confirmationDialog(
             "移除账号",
             isPresented: $showRemoveConfirm,
@@ -230,64 +256,66 @@ struct AccountSwitchView: View {
         }
     }
 
-    private func accountRow(_ account: LocalAccount) -> some View {
+    /// AccountCard：52 圆头像 + 12 → 昵称 15.5 SemiBold（当前胶囊）→ 3 → 橘子号 12 → 8 → 右侧动作。
+    /// 整卡可点切换；右侧移除按钮独立，因此不用 Button 包裹整行，避免按钮嵌套。
+    private func accountCard(_ account: LocalAccount) -> some View {
         let isCurrent = account.userId == currentUserId
-        let hasToken = isCurrent || MeAccountVault.hasToken(for: account.userId)
-        return HStack(spacing: 8) {
-            Button {
-                switchTo(account)
-            } label: {
-                HStack(spacing: 12) {
-                    OCAvatar(
-                        url: account.avatar,
-                        size: 48,
-                        corner: 14,
-                        name: account.displayName
-                    )
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(account.displayName)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(OCTheme.text)
-                                .lineLimit(1)
-                            if isCurrent {
-                                Text("当前")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(OCTheme.primaryDark)
-                                    .padding(.horizontal, 7)
-                                    .frame(height: 18)
-                                    .background(OCTheme.primary.opacity(0.12))
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        Text(accountLine(account, hasToken: hasToken))
-                            .font(.system(size: 11))
-                            .foregroundColor(hasToken ? OCTheme.secondaryText : OCTheme.danger)
+        return HStack(spacing: 0) {
+            HStack(spacing: 0) {
+                OCAvatar(
+                    url: account.avatar,
+                    size: 52,
+                    corner: 26,
+                    name: account.displayName
+                )
+
+                Color.clear.frame(width: 12, height: 1)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 7) {
+                        Text(account.displayName)
+                            .font(OCFont.semibold(15.5))
+                            .foregroundColor(OCTheme.text)
                             .lineLimit(1)
+                        if isCurrent {
+                            Text("当前")
+                                .font(OCFont.regular(11))
+                                .foregroundColor(OCTheme.orangeDeep)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(OCTheme.orangeSoft)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
-                    if switchingId == account.userId {
-                        ProgressView().scaleEffect(0.75)
-                    }
-                    if !isCurrent {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(OCTheme.tertiaryText)
+                    if !account.orangeNumber.isEmpty {
+                        Color.clear.frame(height: 3)
+                        Text("橘子号 \(account.orangeNumber)")
+                            .font(OCFont.regular(12))
+                            .foregroundColor(OCTheme.secondaryText)
+                            .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .disabled(busy || isCurrent || !hasToken)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if !busy && !isCurrent { switchTo(account) }
+            }
 
-            if !isCurrent {
+            Color.clear.frame(width: 8, height: 1)
+
+            if switchingId == account.userId {
+                ProgressView()
+                    .scaleEffect(0.75)
+                    .frame(width: 32, height: 32)
+            } else if !isCurrent {
                 Button {
                     removeTarget = account
                     showRemoveConfirm = true
                 } label: {
                     Image(systemName: "trash")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 19))
                         .foregroundColor(OCTheme.secondaryText)
                         .frame(width: 32, height: 32)
                 }
@@ -297,17 +325,15 @@ struct AccountSwitchView: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(minHeight: 72)
-        .background(OCTheme.card)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isCurrent ? OCTheme.orangeSoft.opacity(0.35) : OCTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(isCurrent ? OCTheme.orange.opacity(0.55) : Color.clear, lineWidth: 1)
+        )
         .opacity(busy && switchingId != account.userId ? 0.6 : 1)
-    }
-
-    private func accountLine(_ account: LocalAccount, hasToken: Bool) -> String {
-        if !hasToken { return "登录已过期，请重新登录" }
-        if !account.orangeNumber.isEmpty { return "橘子号 \(account.orangeNumber)" }
-        let value = (account.account ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? "橘子号未同步" : "账号 \(value)"
     }
 
     private func reload() {

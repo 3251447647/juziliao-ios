@@ -1,8 +1,10 @@
 import SwiftUI
 import PhotosUI
+import UIKit
 
 /// 朋友圈列表：封面头图、分页、点赞、评论、删除自己的动态、九宫格全屏预览。
-/// 对齐 Android `MomentsScreen`：封面 198 高、卡片间距 8、顶栏红点数字徽章。
+/// 结构对齐 Android `MomentsScreen`：顶栏「朋友圈」+ 互动消息（未读数字）+ 发表两枚图标，
+/// 列表首项为 198 高封面，其后为卡片（水平 12）+ 8 间距，底部 ListFooter。
 struct MomentsView: View {
     @EnvironmentObject private var app: AppState
 
@@ -12,6 +14,7 @@ struct MomentsView: View {
     @State private var hasMore = false
     @State private var errorText: String?
     @State private var showComposer = false
+    @State private var showNotifications = false
     @State private var viewer: ImageViewerRequest?
     @State private var commentTarget: Moment?
     @State private var deleteTarget: Moment?
@@ -37,34 +40,32 @@ struct MomentsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                HStack(spacing: 4) {
-                    NavigationLink {
-                        MomentNotificationsView(moments: $moments, onMomentChanged: apply)
-                    } label: {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: "bell")
-                                .font(.system(size: 17, weight: .medium))
-                                .foregroundColor(OCTheme.text)
-                                .frame(width: 32, height: 32)
-                            if app.momentNotificationUnread > 0 {
-                                OCCountBadge(count: app.momentNotificationUnread)
-                                    .offset(x: 10, y: -6)
-                            }
-                        }
-                    }
-                    .accessibilityLabel("互动消息")
-
-                    Button {
-                        showComposer = true
-                    } label: {
-                        Image(systemName: "camera.fill")
-                            .font(.system(size: 17, weight: .medium))
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                Button {
+                    showNotifications = true
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "bell")
+                            .font(OCFont.iconBar)
                             .foregroundColor(OCTheme.text)
                             .frame(width: 32, height: 32)
+                        if app.momentNotificationUnread > 0 {
+                            OCCountBadge(count: app.momentNotificationUnread)
+                                .offset(x: 10, y: -6)
+                        }
                     }
-                    .accessibilityLabel("发表动态")
                 }
+                .accessibilityLabel("互动消息")
+
+                Button {
+                    showComposer = true
+                } label: {
+                    Image(systemName: "camera.fill")
+                        .font(OCFont.iconBar)
+                        .foregroundColor(OCTheme.text)
+                        .frame(width: 32, height: 32)
+                }
+                .accessibilityLabel("发表动态")
             }
         }
         .refreshable {
@@ -91,6 +92,9 @@ struct MomentsView: View {
                     moments.insert(created, at: 0)
                 }
             }
+        }
+        .navigationDestination(isPresented: $showNotifications) {
+            MomentNotificationsView(moments: $moments, onMomentChanged: apply)
         }
         .sheet(item: $commentTarget) { moment in
             MomentCommentSheet(moment: moment) { updated in
@@ -121,18 +125,18 @@ struct MomentsView: View {
     private var content: some View {
         if loading && moments.isEmpty {
             OCLoadingView(text: "正在加载朋友圈…")
-                .padding(.top, 40)
+                .padding(.vertical, 30)
         } else if let errorText, moments.isEmpty {
             OCErrorView(message: errorText, retry: { Task { await loadFirstPage() } })
-                .padding(.top, 30)
+                .padding(.vertical, 24)
         } else if moments.isEmpty {
             OCEmptyState(
-                icon: "photo.on.rectangle.angled",
+                icon: "photo.on.rectangle",
                 title: "还没有动态，发一条吧",
                 actionTitle: "发布动态",
                 action: { showComposer = true }
             )
-            .padding(.top, 20)
+            .padding(.vertical, 24)
         } else {
             ForEach(moments) { moment in
                 VStack(spacing: 0) {
@@ -158,13 +162,17 @@ struct MomentsView: View {
                 }
             }
 
-            if hasMore {
-                OCLoadingView(text: loadingMore ? "正在加载更多…" : "上拉加载更多")
+            if hasMore || loadingMore {
+                OCLoadingView(text: "加载中…")
                     .onAppear {
                         Task { await loadMore() }
                     }
             } else {
-                Color.clear.frame(height: 8)
+                Text("没有更多了")
+                    .font(OCFont.captionSmall)
+                    .foregroundColor(OCTheme.secondaryText.opacity(0.8))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
             }
         }
     }
@@ -272,11 +280,13 @@ struct MomentsView: View {
 }
 
 /// 朋友圈封面：198 高渐变 / 自定义封面、右上「换封面」、左上文案、左下头像昵称。
-/// 对齐 Android `MomentsCover`。
+/// 对齐 Android `MomentsCover`：左上文案、右上胶囊、左下头像 52 + 昵称 17 Bold + 橘子号 11 + 会员名。
 struct MomentsCoverView: View {
     let user: User?
     var uploading: Bool = false
     var onPick: () -> Void = {}
+
+    @EnvironmentObject private var app: AppState
 
     private var cover: String {
         (user?.momentCover ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -314,7 +324,7 @@ struct MomentsCoverView: View {
                 }
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
-                .background(OCTheme.scrimStrong)
+                .background(Color.black.opacity(0.4))
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -342,7 +352,7 @@ struct MomentsCoverView: View {
                             .font(.system(size: 11))
                             .foregroundColor(OCTheme.card.opacity(0.84))
                         if let level = user?.effectiveVipLevel, level > 0 {
-                            Text("会员")
+                            Text(app.vipName(for: level))
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(OCTheme.goldLight)
                                 .padding(.horizontal, 6)

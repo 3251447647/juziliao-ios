@@ -18,6 +18,7 @@ struct ChatInfoView: View {
     @State private var showClearConfirm = false
     @State private var clearing = false
     @State private var showNotice = false
+    @State private var showSearch = false
 
     private var meId: Int { app.me?.id ?? 0 }
     private var conversation: Conversation {
@@ -106,6 +107,15 @@ struct ChatInfoView: View {
                 updatedAt: noticeUpdatedAt
             )
         }
+        .sheet(isPresented: $showSearch) {
+            ChatSearchView(
+                conversationId: conversationId,
+                title: conversation.displayTitle,
+                localMessages: []
+            ) { _ in
+                showSearch = false
+            }
+        }
     }
 
     private var listContent: some View {
@@ -114,6 +124,7 @@ struct ChatInfoView: View {
             if isGroup {
                 noticeSection
             }
+            searchSection
             settingsSection
             if isGroup {
                 membersSection
@@ -123,6 +134,18 @@ struct ChatInfoView: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private var searchSection: some View {
+        Section {
+            Button {
+                showSearch = true
+            } label: {
+                settingLabel(icon: "magnifyingglass", title: "查找聊天记录")
+            }
+            .buttonStyle(.plain)
+        }
+        .listRowBackground(OCTheme.card)
     }
 
     private var headerSection: some View {
@@ -373,8 +396,7 @@ struct ChatInfoView: View {
     private var clearSection: some View {
         Section {
             Button(role: .destructive) {
-                showClearConfirm = true
-            } label: {
+                showClearConfirm = true            } label: {
                 HStack {
                     Spacer(minLength: 0)
                     Text(clearing ? "清空中…" : "清空聊天记录")

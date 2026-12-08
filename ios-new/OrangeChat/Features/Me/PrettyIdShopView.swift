@@ -6,7 +6,21 @@ private struct PrettyCategoryItem: Identifiable {
     let count: Int
 }
 
-/// 靓号商城：个人 / 群靓号，分类筛选，橘子币购买（需支付密码）。
+/// 列表中按分类分组的一段（分类 id + 该分类的靓号）。
+private struct PrettyCategoryGroup: Identifiable {
+    let key: Int
+    let items: [PrettyIdOffer]
+
+    var id: Int { key }
+}
+
+/// 靓号商城：与 Android `PrettyIdShopScreen` 对齐。
+///
+/// 结构：ShopHeader（圆角 20 奶油卡：42 渐变圆标 + 余额 / 标语 + 两个目标 Tab）
+/// → [群模式] GroupSelector（圆角 16 白卡）
+/// → CategoryTabs（横向滚动胶囊）
+/// → 列表：每个分类一个标题行（3×13 橙条 + 14 SemiBold + N 个）+ 两列卡片
+/// （编号 19 Bold + 徽章 → 标题 11 → 分割线 → 价格 14 Semibold + 购买胶囊）。
 struct PrettyIdShopView: View {
     @EnvironmentObject private var app: AppState
 
@@ -33,11 +47,6 @@ struct PrettyIdShopView: View {
     @State private var confirmPassword = ""
     @State private var setupError: String?
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 10),
-        GridItem(.flexible(), spacing: 10)
-    ]
-
     private var coins: Int {
         shop?.coins ?? app.me?.coinBalance ?? 0
     }
@@ -53,7 +62,7 @@ struct PrettyIdShopView: View {
 
     private var categories: [PrettyCategoryItem] {
         if let list = shop?.prettyCategories, !list.isEmpty {
-            return list.map { PrettyCategoryItem(id: $0.id, name: $0.displayName, count: $0.count) }
+            return list.map { PrettyCategoryItem(id: $0.id, name: $0.name, count: $0.count) }
         }
         var order: [Int] = []
         var names: [Int: String] = [:]
@@ -75,16 +84,34 @@ struct PrettyIdShopView: View {
         return rawOffers.filter { ($0.categoryId ?? 0) == id }
     }
 
+    private var groupedOffers: [PrettyCategoryGroup] {
+        if let selectedCategoryId {
+            return [PrettyCategoryGroup(key: selectedCategoryId, items: offers)]
+        }
+        var order: [Int] = []
+        var map: [Int: [PrettyIdOffer]] = [:]
+        for offer in rawOffers {
+            let key = offer.categoryId ?? 0
+            if map[key] == nil { order.append(key) }
+            map[key, default: []].append(offer)
+        }
+        return order.map { PrettyCategoryGroup(key: $0, items: map[$0] ?? []) }
+    }
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 0) {
                 headerCard
-                targetTabs
-                if targetType == "group" { groupSelector }
+
+                if targetType == "group" {
+                    groupSelector
+                }
+
                 categoryTabs
+
                 content
+                Color.clear.frame(height: 28)
             }
-            .padding(.bottom, 28)
         }
         .background(OCTheme.background)
         .navigationTitle("靓号商城")
@@ -93,9 +120,6 @@ struct PrettyIdShopView: View {
         .refreshable { await reload() }
         .task {
             if shop == nil { await loadShop(showLoading: true) }
-        }
-        .onAppear {
-            if targetType == "group" { Task { await loadGroups() } }
         }
         .onChange(of: targetType) { value in
             selectedCategoryId = nil
@@ -144,119 +168,146 @@ struct PrettyIdShopView: View {
         }
     }
 
-    // MARK: - 顶部
+    // MARK: - ShopHeader
 
+    /// 圆角 20 奶油渐变卡 + 描边 1 + 内边距 14：余额行（42 渐变圆 + 11/23）→ 12 → 目标切换槽。
     private var headerCard: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(OCTheme.gradient)
-                    .frame(width: 44, height: 44)
-                Image(systemName: targetType == "group" ? "person.3.fill" : "star.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 11) {
+                ZStack {
+                    Circle().fill(OCTheme.gradient)
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 22))
+                        .foregroundColor(.white)
+                }
+                .frame(width: 42, height: 42)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("橘子币余额")
+                        .font(OCFont.regular(11))
+                        .foregroundColor(OCTheme.secondaryText)
+                    Text(Formatters.coins(coins))
+                        .font(OCFont.bold(23))
+                        .foregroundColor(OCTheme.text)
+                }
+                Spacer(minLength: 0)
+                Text("靓号唯一 · 先到先得")
+                    .font(OCFont.regular(10))
+                    .foregroundColor(OCTheme.orange)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text("橘子币余额")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.secondaryText)
-                Text(Formatters.coins(coins))
-                    .font(.system(size: 23, weight: .bold))
-                    .foregroundColor(OCTheme.text)
+
+            Color.clear.frame(height: 12)
+            HStack(spacing: 0) {
+                targetTab(title: "个人靓号", value: "user")
+                targetTab(title: "群靓号", value: "group")
             }
-            Spacer(minLength: 6)
-            Text("靓号唯一 · 先到先得")
-                .font(.system(size: 10))
-                .foregroundColor(OCTheme.primaryDark)
-                .multilineTextAlignment(.trailing)
+            .padding(3)
+            .background(OCTheme.chipBg)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .padding(14)
-        .background(OCTheme.cream)
+        .background(
+            LinearGradient(
+                colors: [Color(hex: 0xFFF3E2), OCTheme.card],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color(hex: 0xFFE7C8), lineWidth: 1)
+        )
         .padding(.horizontal, 14)
-        .padding(.top, 10)
+        .padding(.vertical, 12)
     }
 
-    private var targetTabs: some View {
-        HStack(spacing: 5) {
-            targetTab(title: "个人靓号", icon: "person.fill", value: "user")
-            targetTab(title: "群靓号", icon: "person.3.fill", value: "group")
-        }
-        .padding(4)
-        .background(OCTheme.card)
-        .clipShape(Capsule())
-        .padding(.horizontal, 14)
-    }
-
-    private func targetTab(title: String, icon: String, value: String) -> some View {
+    private func targetTab(title: String, value: String) -> some View {
         let selected = targetType == value
         return Button {
             guard targetType != value else { return }
             targetType = value
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-            }
-            .foregroundColor(selected ? .white : OCTheme.secondaryText)
-            .frame(maxWidth: .infinity)
-            .frame(height: 38)
-            .background(selected ? OCTheme.gradient : LinearGradient(
-                colors: [Color.clear, Color.clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            ))
-            .clipShape(Capsule())
+            Text(title)
+                .font(selected ? OCFont.semibold(13) : OCFont.regular(13))
+                .foregroundColor(selected ? .white : OCTheme.secondaryText)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(selected ? AnyShapeStyle(OCTheme.gradient) : AnyShapeStyle(Color.clear))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - 群选择
+    // MARK: - GroupSelector
 
     private var groupSelector: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
                 Text("选择我的群")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(OCFont.semibold(13))
                     .foregroundColor(OCTheme.text)
-                Spacer()
-                if groupsLoading {
+                Spacer(minLength: 0)
+                Text("仅支持自己创建的群")
+                    .font(OCFont.regular(10))
+                    .foregroundColor(OCTheme.secondaryText)
+            }
+            Color.clear.frame(height: 8)
+
+            if groupsLoading && groups.isEmpty {
+                HStack(spacing: 8) {
                     ProgressView().scaleEffect(0.7)
-                } else {
-                    Text("仅支持自己创建的群")
-                        .font(.system(size: 10))
+                    Text("正在加载群聊…")
+                        .font(OCFont.regular(12))
                         .foregroundColor(OCTheme.secondaryText)
                 }
-            }
-            if groupsLoading && groups.isEmpty {
-                OCLoadingView(text: "正在读取你的群聊…")
+                .padding(.vertical, 8)
             } else if let groupsError, groups.isEmpty {
                 Button {
                     Task { await loadGroups() }
                 } label: {
-                    Text("\(groupsError)  点击重试")
-                        .font(.system(size: 12))
-                        .foregroundColor(OCTheme.primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 0) {
+                        Text(groupsError)
+                            .font(OCFont.regular(12))
+                            .foregroundColor(OCTheme.secondaryText)
+                        Spacer(minLength: 0)
+                        Text("重试")
+                            .font(OCFont.regular(12))
+                            .foregroundColor(OCTheme.orange)
+                    }
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             } else if groups.isEmpty {
-                HStack(spacing: 8) {
-                    Text("还没有自己的群，创建群后即可购买群靓号")
-                        .font(.system(size: 12))
-                        .foregroundColor(OCTheme.secondaryText)
-                    Spacer(minLength: 6)
-                    NavigationLink {
-                        CreateGroupView()
-                    } label: {
+                Button {
+                    showCreateGroup = true
+                } label: {
+                    HStack(spacing: 9) {
+                        ZStack {
+                            Circle().fill(OCTheme.orangeSoft)
+                            Image(systemName: "plus")
+                                .font(.system(size: 17))
+                                .foregroundColor(OCTheme.orange)
+                        }
+                        .frame(width: 30, height: 30)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("还没有自己的群")
+                                .font(OCFont.regular(13))
+                                .foregroundColor(OCTheme.text)
+                            Text("创建一个群后即可购买群靓号")
+                                .font(OCFont.regular(10))
+                                .foregroundColor(OCTheme.secondaryText)
+                        }
+                        Spacer(minLength: 0)
                         Text("去创建")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(OCTheme.primary)
+                            .font(OCFont.regular(12))
+                            .foregroundColor(OCTheme.orange)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -264,14 +315,19 @@ struct PrettyIdShopView: View {
                             groupChip(group)
                         }
                     }
-                    .padding(.vertical, 2)
                 }
             }
         }
         .padding(12)
-        .ocCardStyle()
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 14)
+        .navigationDestination(isPresented: $showCreateGroup) {
+            CreateGroupView()
+        }
     }
+
+    @State private var showCreateGroup = false
 
     private func groupChip(_ group: GroupSummary) -> some View {
         let selected = selectedGroupId == group.id
@@ -286,126 +342,186 @@ struct PrettyIdShopView: View {
                     name: group.displayName,
                     isGroup: true
                 )
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(group.displayName)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(selected ? OCTheme.primary : OCTheme.text)
+                        .font(OCFont.medium(12))
+                        .foregroundColor(selected ? OCTheme.orange : OCTheme.text)
                         .lineLimit(1)
-                    Text("\(group.memberCount ?? 0) 人")
-                        .font(.system(size: 9))
-                        .foregroundColor(OCTheme.secondaryText)
+                        .frame(width: 96, alignment: .leading)
+                    HStack(spacing: 3) {
+                        Text("\(group.memberCount ?? 0) 人")
+                            .font(OCFont.regular(9))
+                            .foregroundColor(OCTheme.secondaryText)
+                        if group.isPretty == true {
+                            OCGroupPrettyBadge()
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
-            .background(selected ? OCTheme.primary.opacity(0.1) : OCTheme.fieldBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(selected ? OCTheme.orangeSoft : OCTheme.background)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(selected ? OCTheme.primary.opacity(0.55) : Color.clear, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(selected ? OCTheme.orange : Color.clear, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
     }
 
-    // MARK: - 分类与列表
+    // MARK: - CategoryTabs
 
     private var categoryTabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                categoryChip(id: nil, title: "全部", count: rawOffers.count)
+                categoryChip(id: nil, label: "全部", count: rawOffers.count)
                 ForEach(categories) { category in
-                    categoryChip(id: category.id, title: category.name, count: category.count)
+                    categoryChip(id: category.id, label: category.name.isEmpty ? "其他" : category.name, count: category.count)
                 }
             }
             .padding(.horizontal, 14)
+            .padding(.vertical, 10)
         }
     }
 
-    private func categoryChip(id: Int?, title: String, count: Int) -> some View {
+    /// CategoryChip：12 文案 + 4 + 10 数量，选中品牌渐变白字，未选白底 + 1 描边。
+    private func categoryChip(id: Int?, label: String, count: Int) -> some View {
         let selected = selectedCategoryId == id
         return Button {
             selectedCategoryId = id
         } label: {
             HStack(spacing: 4) {
-                Text(title)
-                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                Text("\(count)")
-                    .font(.system(size: 10))
-                    .opacity(0.8)
+                Text(label)
+                    .font(selected ? OCFont.semibold(12) : OCFont.regular(12))
+                    .foregroundColor(selected ? .white : OCTheme.text)
+                Text(count > 99 ? "99+" : "\(count)")
+                    .font(OCFont.regular(10))
+                    .foregroundColor(selected ? .white.opacity(0.85) : OCTheme.secondaryText)
             }
-            .foregroundColor(selected ? .white : OCTheme.text)
             .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(selected ? OCTheme.prettySolid : OCTheme.card)
-            .clipShape(Capsule())
+            .padding(.vertical, 7)
+            .background(selected ? AnyShapeStyle(OCTheme.gradient) : AnyShapeStyle(OCTheme.card))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
-                Capsule().stroke(selected ? Color.clear : OCTheme.separator, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(selected ? Color.clear : OCTheme.separator, lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
     }
 
+    // MARK: - 列表
+
     @ViewBuilder
     private var content: some View {
-        if targetType == "group" && selectedGroup == nil {
+        if targetType == "group" && selectedGroup == nil && groups.isEmpty && !groupsLoading {
             OCEmptyState(
-                icon: "person.3",
+                icon: "star.fill",
                 title: "请先选择一个群",
                 subtitle: "群靓号会绑定到你选择的群"
             )
-            .padding(.top, 14)
+            .frame(height: 260)
         } else if loading && shop == nil {
             OCLoadingView().padding(.top, 40)
-        } else if let errorText, rawOffers.isEmpty {
+        } else if let errorText, shop == nil {
             OCErrorView(message: errorText) {
                 Task { await loadShop(showLoading: true) }
             }
             .padding(.top, 20)
         } else if offers.isEmpty {
             OCEmptyState(
-                icon: "number.circle",
-                title: selectedCategoryId == nil ? "暂无可购买的靓号" : "该分类暂无靓号",
+                icon: "star.fill",
+                title: targetType == "group" ? "暂无可购买的群靓号" : "暂无可购买的个人靓号",
                 subtitle: "新靓号会不定期上架，稍后再来看看"
             )
-            .padding(.top, 14)
+            .frame(height: 260)
         } else {
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(offers) { offer in
-                    offerCard(offer)
+            ForEach(groupedOffers) { group in
+                categoryHeader(group.items)
+                ForEach(Array(chunked(group.items).enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(row) { offer in
+                            offerCard(offer)
+                                .frame(maxWidth: .infinity)
+                        }
+                        if row.count == 1 {
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
                 }
             }
-            .padding(.horizontal, 14)
         }
     }
 
+    private func chunked(_ list: [PrettyIdOffer]) -> [[PrettyIdOffer]] {
+        var result: [[PrettyIdOffer]] = []
+        var index = 0
+        while index < list.count {
+            let end = min(index + 2, list.count)
+            result.append(Array(list[index..<end]))
+            index = end
+        }
+        return result
+    }
+
+    /// CategoryHeader：3×13 橙条 + 7 + 14 SemiBold 分类名 + N 个 11。
+    private func categoryHeader(_ items: [PrettyIdOffer]) -> some View {
+        let name = items.first?.categoryName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return HStack(spacing: 0) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(OCTheme.orange)
+                .frame(width: 3, height: 13)
+            Color.clear.frame(width: 7, height: 1)
+            Text(name.isEmpty ? "其他靓号" : name)
+                .font(OCFont.semibold(14))
+                .foregroundColor(OCTheme.text)
+            Spacer(minLength: 0)
+            Text("\(items.count) 个")
+                .font(OCFont.regular(11))
+                .foregroundColor(OCTheme.secondaryText)
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 4)
+    }
+
+    /// PrettyIdCard：圆角 16 白卡、内边距 14：编号 19 Bold + 4 + 徽章 → 4 → 标题 11
+    /// → 10 → 分割线 → 10 → 价格 14 Semibold + 购买胶囊。
     private func offerCard(_ offer: PrettyIdOffer) -> some View {
         let owned = isOwned(offer)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 Text(offer.displayNumber)
-                    .font(.system(size: 19, weight: .bold, design: .rounded))
+                    .font(OCFont.bold(19))
                     .foregroundColor(OCTheme.text)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                Spacer(minLength: 0)
+                    .minimumScaleFactor(0.6)
                 if targetType == "group" {
-                    PrettyTextBadge(text: "群靓号", color: OCTheme.groupPretty)
+                    OCGroupPrettyBadge()
                 } else {
-                    PrettyTextBadge(text: "靓号", color: OCTheme.pretty)
+                    OCCompactPrettyBadge(number: offer.displayNumber, showNumber: false)
                 }
+                Spacer(minLength: 0)
             }
+
+            Color.clear.frame(height: 4)
             Text(offer.displayTitle)
-                .font(.system(size: 11))
+                .font(OCFont.regular(11))
                 .foregroundColor(OCTheme.secondaryText)
                 .lineLimit(1)
-                .padding(.top, 4)
-            OCDivider(inset: 0)
-                .padding(.vertical, 9)
-            HStack(spacing: 5) {
-                Text("\(Formatters.coins(offer.priceCoins)) 币")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(OCTheme.goldDeep)
+
+            Color.clear.frame(height: 10)
+            Rectangle().fill(OCTheme.separator).frame(height: 0.5)
+            Color.clear.frame(height: 10)
+
+            HStack(spacing: 0) {
+                Text("\(offer.priceCoins) 币")
+                    .font(OCFont.semibold(14))
+                    .foregroundColor(OCTheme.gold)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 Button {
@@ -414,30 +530,25 @@ struct PrettyIdShopView: View {
                     showConfirm = true
                 } label: {
                     Text(owned ? "使用中" : "购买")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(owned ? OCTheme.pretty : .white)
+                        .font(OCFont.medium(12))
+                        .foregroundColor(owned ? OCTheme.orange : .white)
                         .padding(.horizontal, 12)
-                        .frame(height: 28)
-                        .background(owned ? OCTheme.pretty.opacity(0.1) : OCTheme.prettySolid)
-                        .clipShape(Capsule())
+                        .padding(.vertical, 5)
+                        .background(owned ? AnyShapeStyle(OCTheme.orangeSoft) : AnyShapeStyle(OCTheme.gradient))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(owned)
             }
         }
-        .padding(13)
+        .padding(14)
         .background(OCTheme.card)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(owned ? OCTheme.pretty.opacity(0.35) : Color.clear, lineWidth: 1)
-        )
     }
 
     private var confirmMessage: String {
         guard let offer = selectedOffer else { return "" }
-        var text = "确认花费 \(Formatters.coins(offer.priceCoins)) 橘子币购买 \(offer.displayNumber)"
-        text += "（\(offer.displayTitle)）"
+        var text = "确认花费 \(offer.priceCoins) 橘子币购买 \(offer.displayNumber)（\(offer.displayTitle)）"
         if targetType == "group", let group = selectedGroup {
             text += "\n生效群：\(group.displayName)"
         }
@@ -469,7 +580,6 @@ struct PrettyIdShopView: View {
                 return
             }
             shop = response
-            app.updateCoins(response.coins)
             errorText = nil
         } catch {
             guard requestedType == targetType else {
@@ -539,11 +649,6 @@ struct PrettyIdShopView: View {
         let password = paymentPassword
         guard Validators.paymentPassword(password) == nil else {
             passwordError = "请输入 6 位支付密码"
-            showPasswordPrompt = false
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 260_000_000)
-                showPasswordPrompt = true
-            }
             return
         }
         submitPurchase(password: password)
@@ -625,31 +730,11 @@ struct PrettyIdShopView: View {
                     }
                 } else if message.contains("支付密码") {
                     passwordError = message
-                    showPasswordPrompt = false
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 260_000_000)
-                        showPasswordPrompt = true
-                    }
                 } else {
                     app.showToast(message)
                 }
             }
             submitting = false
         }
-    }
-}
-
-private struct PrettyTextBadge: View {
-    let text: String
-    let color: Color
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 9, weight: .bold))
-            .foregroundColor(color)
-            .padding(.horizontal, 5)
-            .frame(height: 15)
-            .background(color.opacity(0.12))
-            .clipShape(Capsule())
     }
 }

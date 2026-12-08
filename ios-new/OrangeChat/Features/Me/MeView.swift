@@ -1,9 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// 我的：头像 / 昵称 / 橘子号、会员卡、资产四宫格、账号与资料、更多。
-/// 全部尺寸对齐 Android `MeScreen`：奶油底、居中大头像 100、昵称 27 ExtraBold、
-/// 会员卡圆角 22、资产入口 48 圆角 15、分组卡片圆角 20 带橙色标题条。
+/// 我的：与 Android `MeScreen` 的 LazyColumn 逐项对齐。
+///
+/// item 顺序（Android 事实来源）：
+/// me-hero → me-vip → 6dp 间隔 → me-assets → me-account → me-more。
+/// 每张分组卡内部的标题条、行顺序、行内容、分割线缩进都按 Android 组件实现。
 struct MeView: View {
     @EnvironmentObject private var app: AppState
 
@@ -14,8 +16,8 @@ struct MeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                MeHeroView(user: me, onQr: { showQr = true }, onEdit: { showEdit = true })
+            LazyVStack(spacing: 0) {
+                MeHeroView(user: me, onQr: { showQr = true })
 
                 MeVipCardView(
                     user: me,
@@ -92,19 +94,7 @@ struct MeView: View {
         .navigationDestination(isPresented: navHelp) { HelpFeedbackView() }
         .navigationDestination(isPresented: navSettings) { SettingsView() }
         .navigationDestination(isPresented: navQr) { MyQRCodeView() }
-        .navigationDestination(isPresented: navWithdraw) { WalletView() }
-        .overlay {
-            if showAccountSwitch {
-                NavigationStack {
-                    AccountSwitchView()
-                        .toolbar {
-                            ToolbarItem(placement: .navigationBarLeading) {
-                                Button("关闭") { showAccountSwitch = false }
-                            }
-                        }
-                }
-            }
-        }
+        .navigationDestination(isPresented: navAccountSwitch) { AccountSwitchView() }
     }
 
     private var navWallet: Binding<Bool> { Binding(get: { showWallet }, set: { showWallet = $0 }) }
@@ -116,7 +106,7 @@ struct MeView: View {
     private var navHelp: Binding<Bool> { Binding(get: { showHelp }, set: { showHelp = $0 }) }
     private var navSettings: Binding<Bool> { Binding(get: { showSettings }, set: { showSettings = $0 }) }
     private var navQr: Binding<Bool> { Binding(get: { showQr }, set: { showQr = $0 }) }
-    private var navWithdraw: Binding<Bool> { Binding(get: { false }, set: { _ in }) }
+    private var navAccountSwitch: Binding<Bool> { Binding(get: { showAccountSwitch }, set: { showAccountSwitch = $0 }) }
 
     @State private var showWallet = false
     @State private var showPrettyShop = false
@@ -130,23 +120,23 @@ struct MeView: View {
     @State private var showAccountSwitch = false
 }
 
-// MARK: - 顶部：头像 / 昵称 / 橘子号 / 签名
+// MARK: - me-hero：头像 / 昵称（徽章）/ 橘子号 / 签名
 
-/// 对齐 Android `MeHero`：头像框 100 圆角 50，昵称 27 ExtraBold，橘子号 12.5，签名带手绘下划线。
+/// 对齐 Android `MeHero`：头像 100（圆底，不带会员环）→ 8 → 昵称行（27 ExtraBold + 徽章）
+/// → 7 → 橘子号（带复制图标）→ 9 → 签名 + 手绘下划线；右上角 38 圆二维码按钮。
 struct MeHeroView: View {
     let user: User?
     var onQr: () -> Void = {}
-    var onEdit: () -> Void = {}
 
     private var vipLevel: Int { user?.effectiveVipLevel ?? 0 }
     private var pretty: Bool { user?.isPretty ?? false }
+    private var hasBadges: Bool { vipLevel > 0 || pretty }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button(action: onEdit) {
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 0) {
                 ZStack {
-                    Circle()
-                        .fill(OCTheme.meAvatarBase)
+                    Circle().fill(OCTheme.meAvatarBase)
                     OCAvatar(
                         url: user?.avatar,
                         size: 100,
@@ -157,58 +147,60 @@ struct MeHeroView: View {
                     )
                 }
                 .frame(width: 100, height: 100)
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 16)
+                .padding(.top, 16)
 
-            HStack(spacing: 6) {
-                Text(user?.displayName ?? "橘子用户")
-                    .font(.system(size: 27, weight: .heavy))
-                    .foregroundColor(OCTheme.text)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                if vipLevel > 0 {
-                    OCTag(text: "VIP\(vipLevel)")
+                HStack(spacing: 6) {
+                    Text(user?.displayName ?? "橘子用户")
+                        .font(OCFont.heavy(27))
+                        .foregroundColor(
+                            OCTheme.nicknameColor(
+                                vipLevel: vipLevel,
+                                pretty: pretty,
+                                fallback: OCTheme.text
+                            )
+                        )
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    if hasBadges {
+                        MeHeroBadges(vipLevel: vipLevel, pretty: pretty, number: user?.orangeNumber ?? "")
+                    }
                 }
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
+                .padding(.horizontal, 24)
+                .padding(.top, 8)
 
-            HStack(spacing: 5) {
-                Text("橘子号 \(user?.orangeId ?? "")")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(OCTheme.meSub)
-                Image(systemName: "doc.on.doc")
-                    .font(.system(size: 11))
-                    .foregroundColor(OCTheme.meSub)
-            }
-            .padding(.top, 7)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                let orange = user?.orangeId ?? ""
-                guard !orange.isEmpty else { return }
-                UIPasteboard.general.string = orange
-            }
+                HStack(spacing: 5) {
+                    Text("橘子号 \(user?.orangeNumber ?? "")")
+                        .font(OCFont.regular(12.5))
+                        .foregroundColor(OCTheme.meSub)
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 11))
+                        .foregroundColor(OCTheme.meSub)
+                }
+                .padding(.top, 7)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    let orange = user?.orangeNumber ?? ""
+                    guard !orange.isEmpty else { return }
+                    UIPasteboard.general.string = orange
+                }
 
-            VStack(spacing: 1) {
-                Text(signatureText)
-                    .font(.system(size: 13))
-                    .foregroundColor(OCTheme.meSignatureInk)
-                    .lineLimit(1)
-                    .frame(maxWidth: 260)
-                MeSignatureUnderline()
-                    .frame(width: 180, height: 4)
+                VStack(spacing: 1) {
+                    Text(signatureText)
+                        .font(OCFont.regular(13))
+                        .foregroundColor(OCTheme.meSignatureInk)
+                        .lineLimit(1)
+                        .frame(maxWidth: 260)
+                    MeSignatureUnderline()
+                        .frame(width: 180, height: 4)
+                }
+                .padding(.top, 9)
             }
-            .padding(.top, 9)
-        }
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .topTrailing) {
+            .frame(maxWidth: .infinity)
+
             Button(action: onQr) {
                 ZStack {
-                    Circle()
-                        .fill(OCTheme.meQrFill)
-                    Circle()
-                        .stroke(OCTheme.meQrBorder, lineWidth: 1)
+                    Circle().fill(OCTheme.meQrFill)
+                    Circle().stroke(OCTheme.meQrBorder, lineWidth: 1)
                     Image(systemName: "qrcode")
                         .font(.system(size: 19))
                         .foregroundColor(OCTheme.meQrIcon)
@@ -225,6 +217,28 @@ struct MeHeroView: View {
     private var signatureText: String {
         let value = (user?.signature ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return value.isEmpty ? "让每一次聊天都甜甜的" : value
+    }
+}
+
+/// 昵称旁徽章：会员原图徽章 + 紧凑靓号胶囊（对齐 Android `CompactPremiumBadges`）。
+private struct MeHeroBadges: View {
+    let vipLevel: Int
+    let pretty: Bool
+    let number: String
+
+    private var trimmedNumber: String {
+        number.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if vipLevel > 0 {
+                OCVipBadge(level: vipLevel)
+            }
+            if pretty {
+                OCCompactPrettyBadge(number: trimmedNumber, showNumber: !trimmedNumber.isEmpty)
+            }
+        }
     }
 }
 
@@ -259,10 +273,10 @@ private struct MeSignatureUnderline: View {
     }
 }
 
-// MARK: - 会员卡
+// MARK: - me-vip：已开通 / 未开通 两种会员卡
 
-/// 已开通：暗金渐变卡（圆角 22）+ 皇冠 + 等级 + 到期 + 剩余天数 + 进度条 + 权益胶囊。
-/// 未开通：金色渐变卡 + 「开通会员」+ 「立即开通」胶囊。
+/// 已开通：暗金渐变卡（圆角 22）+ 皇冠 + 等级 + 竖线 + 到期/剩余天数 + 续费胶囊
+/// + 3 高进度条 + 权益胶囊（FlowRow 换行）。未开通：金色渐变卡 + 「开通会员」+「立即开通」。
 struct MeVipCardView: View {
     let user: User?
     let levelName: String
@@ -298,57 +312,57 @@ struct MeVipCardView: View {
         .padding(.top, 18)
     }
 
-    private static let benefits = ["等级昵称色", "专属等级徽章", "好友与群人数上限提升", "专属客服"]
-    private static let benefitIcons = ["paintpalette.fill", "sparkles", "person.2.fill", "headphones"]
-
     private var activeCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 7) {
+            HStack(spacing: 0) {
                 MeCrownIcon()
                     .frame(width: 23, height: 23)
-                HStack(spacing: 0) {
-                    Text(levelName)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(OCTheme.vipCardTitle)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Color.clear.frame(width: 7, height: 1)
+
+                Text(levelName)
+                    .font(OCFont.bold(15))
+                    .foregroundColor(OCTheme.vipCardTitle)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
 
                 Rectangle()
                     .fill(OCTheme.gold.opacity(0.30))
                     .frame(width: 1, height: 34)
-                    .padding(.leading, 4)
+                Color.clear.frame(width: 9, height: 1)
 
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(hasExpiry ? "有效期至 \(TimeText.day(expireAt))" : "长期有效")
-                        .font(.system(size: 9.5))
+                        .font(OCFont.regular(9.5))
                         .foregroundColor(OCTheme.vipCardSub)
                         .lineLimit(1)
+                    Color.clear.frame(height: 1)
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Text("剩余 ")
-                            .font(.system(size: 10))
+                            .font(OCFont.regular(10))
                             .foregroundColor(OCTheme.vipCardSub)
                         Text(hasExpiry ? "\(remainingDays)" : "∞")
-                            .font(.system(size: 17, weight: .bold))
+                            .font(OCFont.bold(17))
                             .foregroundColor(OCTheme.goldLight)
+                            .lineLimit(1)
                         Text(" 天")
-                            .font(.system(size: 10))
+                            .font(OCFont.regular(10))
                             .foregroundColor(OCTheme.vipCardSub)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 6)
+
+                Color.clear.frame(width: 6, height: 1)
 
                 Button(action: onOpen) {
                     Text("续费")
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(OCFont.bold(12.5))
                         .foregroundColor(OCTheme.goldInk)
+                        .lineLimit(1)
                         .padding(.horizontal, 14)
                         .frame(height: 30)
                         .background(
                             LinearGradient(
-                                colors: OCTheme.vipRenewPillColors,
+                                colors: [Color(hex: 0xFFE9B2), Color(hex: 0xF0BF4F), Color(hex: 0xDCA027)],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
@@ -356,13 +370,12 @@ struct MeVipCardView: View {
                         .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .padding(.leading, 4)
             }
 
             progressBar
                 .padding(.top, 10)
 
-            FlowBenefits
+            MeBenefitFlow()
                 .padding(.top, 11)
 
             Color.clear.frame(height: 12)
@@ -415,45 +428,27 @@ struct MeVipCardView: View {
         .frame(height: 3)
     }
 
-    private var FlowBenefits: some View {
-        HStack(spacing: 5) {
-            ForEach(Array(Self.benefits.enumerated()), id: \.offset) { pair in
-                HStack(spacing: 3) {
-                    Image(systemName: Self.benefitIcons[pair.offset % Self.benefitIcons.count])
-                        .font(.system(size: 10))
-                        .foregroundColor(OCTheme.goldLight)
-                    Text(pair.element)
-                        .font(.system(size: 10))
-                        .foregroundColor(OCTheme.vipCardChipText)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Color.white.opacity(0.07))
-                .clipShape(Capsule())
-            }
-        }
-    }
-
     private var openCard: some View {
         Button(action: onOpen) {
-            HStack(spacing: 10) {
+            HStack(spacing: 0) {
                 MeCrownIcon()
                     .frame(width: 28, height: 28)
+                Color.clear.frame(width: 10, height: 1)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("开通会员")
-                        .font(.system(size: 17, weight: .bold))
+                        .font(OCFont.bold(17))
                         .foregroundColor(OCTheme.goldInk)
                         .lineLimit(1)
                     Text("等级昵称色 · 专属等级徽章 · 人数上限提升")
-                        .font(.system(size: 10))
+                        .font(OCFont.regular(10))
                         .foregroundColor(OCTheme.goldInk.opacity(0.68))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Text("立即开通")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(OCTheme.orangeSoft)
+                    .font(OCFont.semibold(11.5))
+                    .foregroundColor(Color(hex: 0xFFE3A2))
+                    .lineLimit(1)
                     .padding(.horizontal, 13)
                     .frame(height: 30)
                     .background(OCTheme.vipPillDark)
@@ -476,6 +471,32 @@ struct MeVipCardView: View {
             .shadow(color: OCTheme.orangeLight.opacity(0.2), radius: 6, x: 0, y: 6)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// 会员权益胶囊：对齐 Android 的 FlowRow（宽不够时换行，间距 5）。
+private struct MeBenefitFlow: View {
+    private let benefits = ["等级昵称色", "专属等级徽章", "好友与群人数上限提升", "专属客服"]
+    private let icons = ["paintpalette.fill", "sparkles", "person.2.fill", "headphones"]
+
+    var body: some View {
+        FlowLayout(spacing: 5) {
+            ForEach(Array(benefits.enumerated()), id: \.offset) { pair in
+                HStack(spacing: 3) {
+                    Image(systemName: icons[pair.offset % icons.count])
+                        .font(.system(size: 10))
+                        .foregroundColor(OCTheme.goldLight)
+                    Text(pair.element)
+                        .font(OCFont.regular(10))
+                        .foregroundColor(OCTheme.vipCardChipText)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color.white.opacity(0.07))
+                .clipShape(Capsule())
+            }
+        }
     }
 }
 
@@ -523,9 +544,9 @@ private struct MeCrownIcon: View {
     }
 }
 
-// MARK: - 资产入口
+// MARK: - me-assets：四宫格入口
 
-/// 资产四宫格单项：48dp 圆角 15 渐变图标块 + 11sp 文字。
+/// 资产四宫格单项：48 圆角 15 渐变图标块 + 11sp 文字，纵向 6 内边距。
 struct MeAssetShortcut: View {
     let icon: String
     let label: String
@@ -547,7 +568,7 @@ struct MeAssetShortcut: View {
                 .frame(width: 48, height: 48)
 
                 Text(label)
-                    .font(.system(size: 11))
+                    .font(OCFont.regular(11))
                     .foregroundColor(OCTheme.text)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -563,7 +584,7 @@ struct MeAssetShortcut: View {
 
 // MARK: - 分组卡片
 
-/// 分组卡片：白底圆角 20、橙色标题条（3×15 圆角 2）+ 16 Bold 标题。
+/// 分组卡片：白底圆角 20、橙色标题条（3×15 圆角 2）+ 16 Bold 标题，标题区 15/15/15/9。
 struct MeSectionCard<Content: View>: View {
     let title: String
     @ViewBuilder var content: () -> Content
@@ -581,7 +602,7 @@ struct MeSectionCard<Content: View>: View {
                     )
                     .frame(width: 3, height: 15)
                 Text(title)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(OCFont.bold(16))
                     .foregroundColor(OCTheme.text)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -602,7 +623,7 @@ struct MeSectionCard<Content: View>: View {
     }
 }
 
-/// 分组内链接行：20dp 图标 + 15sp 标题 + 17 箭头，行内边距 15/12/14/14。
+/// 分组内链接行：20 图标 + 15sp 标题（可选 11.5 副标题）+ 17 箭头，行内边距 15/12/14/14。
 struct MeLinkRow: View {
     let icon: String
     let title: String
@@ -618,12 +639,12 @@ struct MeLinkRow: View {
                     .frame(width: 20, height: 20)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 15))
+                        .font(OCFont.regular(15))
                         .foregroundColor(OCTheme.text)
                         .lineLimit(1)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.system(size: 11.5))
+                            .font(OCFont.regular(11.5))
                             .foregroundColor(OCTheme.meSub)
                             .lineLimit(1)
                     }
@@ -654,7 +675,7 @@ struct MeRowDivider: View {
     }
 }
 
-/// 深色模式行：图标 + 标题 + 三段胶囊选择器（底槽 10、选中块 8）。
+/// 深色模式行：图标 + 标题 + 三段胶囊选择器（底槽 10、选中块 8、选中橙底白字）。
 struct MeThemeModeRow: View {
     let selected: ThemeMode
     var onSelect: (ThemeMode) -> Void = { _ in }
@@ -666,7 +687,7 @@ struct MeThemeModeRow: View {
                 .foregroundColor(OCTheme.meSub)
                 .frame(width: 20, height: 20)
             Text("深色模式")
-                .font(.system(size: 15))
+                .font(OCFont.regular(15))
                 .foregroundColor(OCTheme.text)
                 .lineLimit(1)
             Spacer(minLength: 6)
@@ -677,8 +698,8 @@ struct MeThemeModeRow: View {
                         if !isSelected { onSelect(mode) }
                     } label: {
                         Text(mode.title)
-                            .font(.system(size: 12, weight: isSelected ? .medium : .regular))
-                            .foregroundColor(isSelected ? OCTheme.card : OCTheme.meSub)
+                            .font(OCFont.medium(12))
+                            .foregroundColor(isSelected ? .white : OCTheme.meSub)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(isSelected ? OCTheme.orange : Color.clear)
@@ -697,66 +718,183 @@ struct MeThemeModeRow: View {
     }
 }
 
-/// 关于页：版本号与协议入口。
+// MARK: - 关于橘子聊
+
+/// 对齐 Android `AboutScreen`：Logo 92（白底圆角 24）→ 名称 → 本机版本 → 服务器版本
+/// → 更新卡（图标 34 + 标题/说明 + 「去下载」）→ 官方站点/用户协议/隐私政策 → 版权两行。
 struct AboutView: View {
-    @State private var legalDocument: LegalDocument?
+    @EnvironmentObject private var app: AppState
+    @Environment(\.openURL) private var openURL
+
+    private var serverVersion: String {
+        (app.publicConfig?.version ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var downloadUrl: String {
+        (app.publicConfig?.downloadUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasUpdate: Bool {
+        !serverVersion.isEmpty && AppInfo.isNewerVersion(serverVersion)
+    }
+
+    private var updateTitle: String {
+        if serverVersion.isEmpty { return "暂时无法获取版本信息" }
+        return hasUpdate ? "发现新版本 \(serverVersion)" : "已是最新版本"
+    }
+
+    private var updateHint: String {
+        if serverVersion.isEmpty { return "请检查网络后重新进入本页" }
+        return hasUpdate ? "建议下载新版本以获得最新功能与修复" : "你正在使用最新版本"
+    }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 34)
                 OCLogo(size: 92)
-                    .padding(.top, 34)
-                VStack(spacing: 4) {
-                    Text("橘子聊")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(OCTheme.text)
-                    Text("版本 \(AppInfo.versionLine)")
-                        .font(.system(size: 12))
-                        .foregroundColor(OCTheme.secondaryText)
-                }
-                OCSectionCard {
-                    VStack(spacing: 0) {
-                        rowLink("用户协议", document: .userAgreement)
-                        OCDivider(inset: 16)
-                        rowLink("隐私政策", document: .privacyPolicy)
-                    }
-                    .padding(.vertical, 4)
-                }
-                Text("橘子聊，让每一次聊天都甜甜的")
-                    .font(.system(size: 11))
+                    .background(OCTheme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                Color.clear.frame(height: 14)
+                Text("橘子聊")
+                    .font(OCFont.bold(22))
+                    .foregroundColor(OCTheme.text)
+                Color.clear.frame(height: 4)
+                Text("当前版本 \(AppInfo.versionLine)")
+                    .font(OCFont.regular(12))
                     .foregroundColor(OCTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                Text("© 橘子聊")
-                    .font(.system(size: 10))
-                    .foregroundColor(OCTheme.tertiaryText)
+                Text(serverVersion.isEmpty ? "服务器版本暂时无法获取" : "服务器版本 \(serverVersion)")
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .padding(.top, 2)
+                Color.clear.frame(height: 16)
+
+                updateCard
+                Color.clear.frame(height: 14)
+                linkCard
+                Color.clear.frame(height: 30)
+
+                Text("© 2026 橘子聊")
+                    .font(OCFont.regular(11))
+                    .foregroundColor(OCTheme.secondaryText)
+                Text("让每一次聊天都甜甜的")
+                    .font(OCFont.regular(10))
+                    .foregroundColor(OCTheme.secondaryText.opacity(0.7))
                     .padding(.top, 4)
+                Color.clear.frame(height: 30)
             }
             .padding(.horizontal, 24)
-            .padding(.bottom, 30)
         }
         .background(OCTheme.background)
         .navigationTitle("关于橘子聊")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .overlay {
-            if let document = legalDocument {
-                LegalTextView(document: document) {
-                    legalDocument = nil
-                }
-                .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: legalDocument)
+        .task { await app.loadPublicConfig() }
     }
 
-    private func rowLink(_ title: String, document: LegalDocument) -> some View {
-        Button {
-            legalDocument = document
-        } label: {
-            MeLinkRow(icon: "doc.text", title: title) {
-                legalDocument = document
+    private var updateCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(OCTheme.orangeSoft)
+                    Image(systemName: hasUpdate ? "bell.badge.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 19))
+                        .foregroundColor(OCTheme.orange)
+                }
+                .frame(width: 34, height: 34)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(updateTitle)
+                        .font(OCFont.semibold(15))
+                        .foregroundColor(OCTheme.text)
+                    Text(updateHint)
+                        .font(OCFont.regular(11))
+                        .foregroundColor(OCTheme.secondaryText)
+                }
+                Spacer(minLength: 0)
+            }
+
+            if hasUpdate, !downloadUrl.isEmpty, let url = URL(string: downloadUrl) {
+                Button {
+                    openURL(url)
+                } label: {
+                    Text("去下载")
+                        .font(OCFont.semibold(14))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(OCTheme.orange)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 10)
             }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    private var linkCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                if let url = URL(string: "https://juziliao.cn") { openURL(url) }
+            } label: {
+                AboutRow(icon: "globe.asia.australia.fill", title: "官方网站", subtitle: "https://juziliao.cn")
+            }
+            .buttonStyle(.plain)
+            MeRowDivider()
+            NavigationLink { UserAgreementView() } label: {
+                AboutRow(icon: "shield.fill", title: "用户协议", subtitle: "服务条款与用户行为规范")
+            }
+            .buttonStyle(.plain)
+            MeRowDivider()
+            NavigationLink { PrivacyPolicyView() } label: {
+                AboutRow(icon: "shield.fill", title: "隐私政策", subtitle: "个人信息收集、使用与保护")
+            }
+            .buttonStyle(.plain)
+        }
+        .background(OCTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// 关于页链接行：与 `MeLinkRow` 同尺寸，但自身不是按钮，供 NavigationLink / Button 作为 label 使用。
+private struct AboutRow: View {
+    let icon: String
+    let title: String
+    var subtitle: String? = nil
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 17))
+                .foregroundColor(OCTheme.meSub)
+                .frame(width: 20, height: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(OCFont.regular(15))
+                    .foregroundColor(OCTheme.text)
+                    .lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(OCFont.regular(11.5))
+                        .foregroundColor(OCTheme.meSub)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(OCTheme.meChevron)
+                .frame(width: 17)
+        }
+        .padding(.leading, 15)
+        .padding(.trailing, 12)
+        .padding(.vertical, 14)
+        .contentShape(Rectangle())
     }
 }

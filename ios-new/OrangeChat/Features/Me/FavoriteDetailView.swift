@@ -1,7 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// 收藏详情：图片 / 视频 / 文字等完整内容，支持复制、取消收藏、回到原聊天。
+/// 收藏详情：与 Android `FavoriteDetailScreen` 对齐。
+///
+/// 结构：信息卡（16 SemiBold 会话标题 + 收藏时间 / 发送者 / 消息类型 三行）
+/// → 12 → 内容卡（图片 / 文本 / 语音 / 其他 + 撤回提示）
+/// → 底部操作条（复制 / 取消收藏 / 打开原聊天 三个等宽 40 高胶囊）。
 struct FavoriteDetailView: View {
     let favorite: FavoriteItem
     var onRemoved: ((Int) -> Void)? = nil
@@ -19,7 +23,7 @@ struct FavoriteDetailView: View {
     private var conversationTitle: String {
         let value = (favorite.conversationTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !value.isEmpty { return value }
-        return favorite.conversationType == "group" ? "群聊" : "聊天"
+        return "聊天"
     }
 
     private var mediaURL: URL? {
@@ -47,16 +51,17 @@ struct FavoriteDetailView: View {
         }
     }
 
-    private var favoriteTime: String {
-        let value = favorite.createdAt ?? message.createdAt
-        return TimeText.messageSeparator(value)
+    private var senderLabel: String {
+        let name = message.senderName
+        return name.isEmpty ? "—" : name
     }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: 12) {
+                VStack(spacing: 0) {
                     infoCard
+                    Color.clear.frame(height: 12)
                     contentCard
                 }
                 .padding(14)
@@ -68,14 +73,14 @@ struct FavoriteDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .confirmationDialog(
-            "取消后该内容将从收藏列表移除，不影响原聊天记录。",
+            "取消收藏",
             isPresented: $showRemoveConfirm,
             titleVisibility: .visible
         ) {
             Button("取消收藏", role: .destructive) { unfavorite() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("确定取消收藏这条消息？")
+            Text("取消后该内容将从收藏列表移除，不影响原聊天记录。")
         }
         .fullScreenCover(item: $viewer) { request in
             ImageViewer(urls: request.urls, initialIndex: request.initialIndex)
@@ -88,15 +93,15 @@ struct FavoriteDetailView: View {
         }
     }
 
-    /// 信息卡：16 SemiBold 会话标题 + 3 行「标签 12.5 / 值 13」。
+    /// 信息卡：16 SemiBold 会话标题 + 3 行「标签 12.5（宽 66）/ 值 13」。
     private var infoCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(conversationTitle)
-                .font(.system(size: 16, weight: .semibold))
+                .font(OCFont.semibold(16))
                 .foregroundColor(OCTheme.text)
                 .lineLimit(1)
             detailLine("收藏时间", TimeText.full(favorite.createdAt ?? message.createdAt))
-            detailLine("发送者", message.senderName)
+            detailLine("发送者", senderLabel)
             detailLine("消息类型", typeName)
         }
         .padding(.horizontal, 16)
@@ -107,13 +112,13 @@ struct FavoriteDetailView: View {
     }
 
     private func detailLine(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 0) {
             Text(label)
-                .font(.system(size: 12.5))
+                .font(OCFont.regular(12.5))
                 .foregroundColor(OCTheme.secondaryText)
                 .frame(width: 66, alignment: .leading)
             Text(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "—" : value)
-                .font(.system(size: 13))
+                .font(OCFont.regular(13))
                 .foregroundColor(OCTheme.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -137,24 +142,24 @@ struct FavoriteDetailView: View {
             imageView
         } else if message.type == "voice" {
             Text(voiceText)
-                .font(.system(size: 15))
+                .font(OCFont.regular(15))
                 .foregroundColor(OCTheme.text)
             if let duration = message.duration, duration > 0 {
                 Text("时长 \(duration) 秒")
-                    .font(.system(size: 12))
+                    .font(OCFont.regular(12))
                     .foregroundColor(OCTheme.secondaryText)
                     .padding(.top, 6)
             }
         } else {
             Text(plainText.isEmpty ? typeName : plainText)
-                .font(.system(size: 15))
-                .lineSpacing(22 - 15 - 2)
+                .font(OCFont.regular(15))
+                .lineSpacing(7)
                 .foregroundColor(OCTheme.text)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if message.recalled == true {
                 Text("原消息已撤回，仅保留收藏记录")
-                    .font(.system(size: 12))
+                    .font(OCFont.regular(12))
                     .foregroundColor(OCTheme.secondaryText)
                     .padding(.top, 6)
             }
@@ -194,12 +199,12 @@ struct FavoriteDetailView: View {
             .buttonStyle(.plain)
         } else {
             Text("图片已失效")
-                .font(.system(size: 13))
+                .font(OCFont.regular(13))
                 .foregroundColor(OCTheme.secondaryText)
         }
     }
 
-    /// 底部操作条：40dp 胶囊、橙/红奶油底（对齐 Android `DetailAction`）。
+    /// 底部操作条：40 高胶囊、橙 / 红奶油底，三个按钮各占 1/3。
     private var actionBar: some View {
         HStack(spacing: 8) {
             actionButton(title: "复制", danger: false) {
@@ -212,12 +217,12 @@ struct FavoriteDetailView: View {
                 NavigationLink {
                     ChatView(conversationId: conversationId)
                 } label: {
-                    actionLabel(title: "原聊天", danger: false)
+                    actionLabel(title: "打开原聊天", danger: false)
                 }
                 .buttonStyle(.plain)
             } else {
-                actionButton(title: "原聊天", danger: false) {
-                    app.showToast("原会话不存在或已删除")
+                actionButton(title: "打开原聊天", danger: false) {
+                    app.showToast("原会话不存在")
                 }
             }
         }
@@ -239,7 +244,7 @@ struct FavoriteDetailView: View {
 
     private func actionLabel(title: String, danger: Bool) -> some View {
         Text(title)
-            .font(.system(size: 13))
+            .font(OCFont.regular(13))
             .foregroundColor(danger ? OCTheme.danger : OCTheme.orange)
             .lineLimit(1)
             .padding(.horizontal, 8)

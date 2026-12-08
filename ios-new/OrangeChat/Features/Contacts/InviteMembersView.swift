@@ -66,12 +66,12 @@ struct InviteMembersView: View {
     private var content: some View {
         if loading && detail == nil {
             OCLoadingView()
-                .frame(maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if detail == nil {
             OCErrorView(message: errorText ?? "好友加载失败") {
                 Task { await load(force: true) }
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if candidates.isEmpty {
             OCContactsEmpty(
                 icon: "person.badge.plus",
@@ -80,7 +80,7 @@ struct InviteMembersView: View {
                     ? "该群成员信息已隐藏，可邀请的好友会显示在这里"
                     : "好友都已在群里，或先去添加好友"
             )
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {

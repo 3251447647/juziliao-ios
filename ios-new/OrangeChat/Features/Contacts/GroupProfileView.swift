@@ -13,6 +13,7 @@ struct GroupProfileView: View {
     @State private var loading = true
     @State private var errorText: String?
     @State private var descriptionExpanded = false
+    @State private var memberRoute = false
     @State private var showChat = false
     @State private var chatConversation: Conversation?
     @State private var showLeaveConfirm = false
@@ -67,6 +68,9 @@ struct GroupProfileView: View {
                     ConversationEntryView(conversation: conversation)
                 }
             }
+            .navigationDestination(isPresented: $memberRoute) {
+                MemberManageView(groupId: groupId)
+            }
             .overlay {
                 if showLeaveConfirm {
                     OCConfirmOverlay(
@@ -101,6 +105,7 @@ struct GroupProfileView: View {
     private var content: some View {
         if loading && detail == nil {
             OCLoadingView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let detail {
             if banned {
                 bannedContent(detail)
@@ -111,6 +116,7 @@ struct GroupProfileView: View {
             OCErrorView(message: errorText ?? "群资料加载失败") {
                 Task { await load(force: true) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -125,6 +131,7 @@ struct GroupProfileView: View {
                     Color.clear.frame(height: 18)
                 }
             }
+            .refreshable { await load(force: true) }
             bottomBar
         }
     }
@@ -223,7 +230,7 @@ struct GroupProfileView: View {
             Text("建群时间")
                 .font(OCFont.regular(14))
                 .foregroundColor(OCTheme.text)
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             Text((group.createdAt ?? 0) > 0 ? TimeText.full(group.createdAt ?? 0) : "未知")
                 .font(OCFont.regular(12))
                 .foregroundColor(OCTheme.secondaryText)
@@ -243,20 +250,14 @@ struct GroupProfileView: View {
                     .font(OCFont.semibold(15))
                     .foregroundColor(OCTheme.text)
                 if !membersHidden {
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 0)
                     Text("\(memberTotal) 人")
                         .font(OCFont.regular(12))
                         .foregroundColor(OCTheme.secondaryText)
-                    NavigationLink {
-                        MemberManageView(groupId: groupId)
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(OCFont.regular(17))
-                            .foregroundColor(OCTheme.secondaryText)
-                            .padding(.leading, 2)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    Image(systemName: "chevron.right")
+                        .font(OCFont.regular(17))
+                        .foregroundColor(OCTheme.secondaryText)
+                        .padding(.leading, 2)
                 }
             }
             if membersHidden {
@@ -264,13 +265,18 @@ struct GroupProfileView: View {
                     .font(OCFont.regular(12))
                     .foregroundColor(OCTheme.secondaryText)
                     .padding(.top, 10)
-            } else if let stats = detail?.memberStats {
+            } else if let stats = detail?.memberStats, statsHasData(stats) {
+                // Android `MemberStatsCard`：最近发言在先生成行，性别与地区各间距 7。
+                // Android：标题行后 Spacer(10)，各 StatLine 之间 Spacer(7)。
                 statLine(label: "最近发言", value: "\(stats.activeCount) 人")
+                    .padding(.top, 10)
                 if stats.male + stats.female + stats.unknown > 0 {
                     statLine(label: "性别分布", value: genderLine(stats))
+                        .padding(.top, 7)
                 }
                 if !stats.regions.isEmpty {
                     statLine(label: "地区", value: regionLine(stats))
+                        .padding(.top, 7)
                 }
             } else {
                 Text("暂无成员统计")
@@ -286,6 +292,15 @@ struct GroupProfileView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, 14)
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if !membersHidden { memberRoute = true }
+        }
+    }
+
+    private func statsHasData(_ stats: GroupMemberStats) -> Bool {
+        stats.activeCount > 0 || stats.male > 0 || stats.female > 0
+            || stats.unknown > 0 || !stats.regions.isEmpty
     }
 
     private func genderLine(_ stats: GroupMemberStats) -> String {
@@ -311,7 +326,6 @@ struct GroupProfileView: View {
                 .lineLimit(2)
             Spacer(minLength: 0)
         }
-        .padding(.top, 7)
     }
 
     private var bottomBar: some View {
