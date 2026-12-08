@@ -229,7 +229,7 @@ struct GroupInvitationListResponse: Decodable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
-        invitations = GroupJSON.list(c, "invitations", GroupInvitation.self)
+        invitations = GroupJSON.array(c, "invitations", GroupInvitation.self)
     }
 }
 
@@ -266,8 +266,8 @@ struct AddMembersResult: Decodable {
 
     init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: JSONKey.self) else { return }
-        invited = GroupJSON.list(c, "invited", Invited.self)
-        skipped = GroupJSON.list(c, "skipped", Skipped.self)
+        invited = GroupJSON.array(c, "invited", Invited.self)
+        skipped = GroupJSON.array(c, "skipped", Skipped.self)
     }
 }
 
