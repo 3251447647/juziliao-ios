@@ -19,9 +19,9 @@ struct PermissionsPrivacyView: View {
                     icon: "person.badge.plus",
                     tint: OCTheme.orange,
                     background: OCTheme.orangeSoft,
-                    title: "加我为好友的方式"
+                    title: "加我为好友的方式",
+                    subtitle: { Text("验证方式、加我途径、在线状态与朋友圈可见范围") }
                 ) {
-                    Text("验证方式、加我途径、在线状态与朋友圈可见范围")
                     FriendAddSettingsView()
                 }
 
@@ -30,9 +30,9 @@ struct PermissionsPrivacyView: View {
                     icon: "hand.raised.fill",
                     tint: OCTheme.danger,
                     background: OCTheme.danger.opacity(0.10),
-                    title: "黑名单管理"
+                    title: "黑名单管理",
+                    subtitle: { Text("查看已拉黑的用户，随时解除") }
                 ) {
-                    Text("查看已拉黑的用户，随时解除")
                     BlacklistView()
                 }
 
@@ -43,9 +43,9 @@ struct PermissionsPrivacyView: View {
                     tint: OCTheme.orange,
                     background: OCTheme.orangeSoft,
                     title: "权限管理",
+                    subtitle: { Text("相机、相册、麦克风、通知") },
                     iconSize: 19
                 ) {
-                    Text("相机、相册、麦克风、通知")
                     PermissionsManagementView()
                 }
 
@@ -74,14 +74,13 @@ struct PermissionsPrivacyView: View {
     /// 白卡入口行：38 图标块 + 11 → 14.5 Medium 标题 / 2 / 11.5 副文案（行高 16）→ 8 → 18 箭头，
     /// 外边距 14/14，圆角 16（对齐 Android `PermissionsPrivacyScreen` 的入口 Row）。
     /// `subtitle` 使用 ViewBuilder，便于按卡片高度需要追加内容（如第三张卡的图标尺寸参数）。
-    private func bigEntryCard<Trailing: View, Extra: View>(
+    private func bigEntryCard<Subtitle: View, Trailing: View>(
         icon: String,
         tint: Color,
         background: Color,
         title: String,
-        @ViewBuilder subtitle: () -> some View,
-        @ViewBuilder extra: () -> Extra = { EmptyView() },
         iconSize: CGFloat = 20,
+        @ViewBuilder subtitle: () -> Subtitle,
         @ViewBuilder destination: () -> Trailing
     ) -> some View {
         NavigationLink {
@@ -117,7 +116,6 @@ struct PermissionsPrivacyView: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(OCTheme.secondaryText)
                     .frame(width: 18)
-                extra()
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 14)
