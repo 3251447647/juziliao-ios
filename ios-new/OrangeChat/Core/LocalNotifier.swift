@@ -44,6 +44,35 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
     func requestAuthorization() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound]) { _, _ in }
     }
+
+    /// 新消息本地通知：App 不在前台或不在该会话时提示。
+    /// 没有远程推送（未接 APNs），本地通知是唯一能提醒用户的手段。
+    /// - 免打扰（muted）会话不发；
+    /// - 同一会话按 conversationId 作为标识，连续消息只保留最新一条，避免刷屏。
+    func showMessage(conversationId: Int, title: String, body: String, isGroup: Bool) {
+        let content = UNMutableNotificationContent()
+        content.title = title.isEmpty ? "新消息" : title
+        content.body = body
+        content.sound = .default
+        content.userInfo = ["conversationId": conversationId]
+        content.threadIdentifier = "conversation-\(conversationId)"
+        var summary = "新消息"
+        if isGroup { summary = body }
+        content.subtitle = isGroup ? summary : ""
+        let request = UNNotificationRequest(
+            identifier: "message-\(conversationId)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+    }
+
+    /// 打开/进入某会话时撤掉该会话的通知，避免已经看过还挂着。
+    func clear(conversationId: Int) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(
+            withIdentifiers: ["message-\(conversationId)"]
+        )
+    }
 }
 
 extension Notification.Name {

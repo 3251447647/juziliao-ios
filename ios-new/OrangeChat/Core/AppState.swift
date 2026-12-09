@@ -18,6 +18,8 @@ final class AppState: ObservableObject {
     // MARK: 数据
 
     @Published var conversations: [Conversation] = []
+    /// 当前停留的会话：用于抑制该会话的本地通知（人就在这一页不需要提醒）。
+    @Published var activeConversationId: Int = 0
     @Published var friends: [Friend] = []
     @Published var incomingRequests: [FriendRequest] = []
     @Published var outgoingRequests: [FriendRequest] = []
@@ -916,6 +918,9 @@ final class AppState: ObservableObject {
         latestMessage = message
         guard let conversationId = message.conversationId else { return }
         let isMine = (message.senderId ?? 0) == me?.id
+        if !isMine, conversationId != activeConversationId {
+            notifyIfNeeded(message, conversationId: conversationId)
+        }
         if let index = conversations.firstIndex(where: { $0.id == conversationId }) {
             var conversation = conversations[index]
             var last = conversation.lastMessage ?? LastMessage()
@@ -940,6 +945,23 @@ final class AppState: ObservableObject {
             name: .ocNewMessage,
             object: nil,
             userInfo: ["conversationId": conversationId, "message": message]
+        )
+    }
+
+    /// 新消息本地通知：免打扰会话不发；文本直出，其它类型给占位文案。
+    private func notifyIfNeeded(_ message: Message, conversationId: Int) {
+        guard let conversation = conversations.first(where: { $0.id == conversationId }),
+              !conversation.isMuted else { return }
+        let last = conversation.lastMessage
+        let body = (last?.previewText ?? "").isEmpty ? "收到一条新消息" : (last?.previewText ?? "")
+        let title = conversation.isGroup
+            ? conversation.displayTitle
+            : (last?.senderName ?? conversation.displayTitle)
+        LocalNotifier.shared.showMessage(
+            conversationId: conversationId,
+            title: title,
+            body: body,
+            isGroup: conversation.isGroup
         )
     }
 

@@ -28,20 +28,15 @@ enum CrashReporter {
 
     static func install() {
         NSSetUncaughtExceptionHandler { exception in
-            record(
+            CrashReporter.record(
                 signal: "EXCEPTION",
                 message: "\(exception.name.rawValue): \(exception.reason ?? "")",
                 stack: exception.callStackSymbols.joined(separator: "\n")
             )
         }
+        // `signal()` 只接受 C 函数指针（不能捕获上下文），因此用顶层函数。
         for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
-            signal(sig, { _ in
-                record(
-                    signal: "SIGNAL",
-                    message: name(of: sig),
-                    stack: Thread.callStackSymbols.joined(separator: "\n")
-                )
-            })
+            signal(sig, ocSignalHandler)
         }
         markRunStart()
         startHangWatchdog()
@@ -113,7 +108,7 @@ enum CrashReporter {
         }
     }
 
-    private static func record(
+    fileprivate static func record(
         signal: String,
         message: String,
         stack: String,
@@ -190,7 +185,7 @@ enum CrashReporter {
         return build.isEmpty ? short : "\(short) (\(build))"
     }
 
-    private static func name(of sig: Int32) -> String {
+    fileprivate static func name(of sig: Int32) -> String {
         switch sig {
         case SIGABRT: return "SIGABRT"
         case SIGSEGV: return "SIGSEGV"
@@ -201,4 +196,14 @@ enum CrashReporter {
         default: return "SIGNAL(\(sig))"
         }
     }
+}
+
+/// 信号处理器：`signal()` 只接受 C 函数指针，所以必须是顶层非泛型、不捕获上下文的函数。
+/// 注意：崩溃回调里只能用异步安全的少量 API（写文件 + 取调用栈已可用）。
+private func ocSignalHandler(_ sig: Int32) {
+    CrashReporter.record(
+        signal: "SIGNAL",
+        message: CrashReporter.name(of: sig),
+        stack: Thread.callStackSymbols.joined(separator: "\n")
+    )
 }

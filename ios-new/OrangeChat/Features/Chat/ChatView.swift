@@ -300,6 +300,9 @@ struct ChatView: View {
                 recorder.cancel()
             }
             ChatDraftStore.save(draft, conversationId: conversationId)
+            if app.activeConversationId == conversationId {
+                app.activeConversationId = 0
+            }
         }
         .onChange(of: draft) { value in
             ChatDraftStore.save(value, conversationId: conversationId)
@@ -1642,6 +1645,9 @@ struct ChatView: View {
     // MARK: 生命周期
 
     private func handleAppear() async {
+        // 停留在本会话时不弹本地通知，并清掉已送达的旧提醒。
+        app.activeConversationId = conversationId
+        LocalNotifier.shared.clear(conversationId: conversationId)
         guard !didLoad else { return }
         didLoad = true
         notificationsEnabled = await OCPushAuthorization.isEnabled()
