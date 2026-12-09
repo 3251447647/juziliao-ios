@@ -347,6 +347,10 @@ extension Notification.Name {
     static let ocNoticesChanged = Notification.Name("oc.noticesChanged")
     static let ocTokenRefreshed = Notification.Name("oc.tokenRefreshed")
     static let ocSessionExpired = Notification.Name("oc.sessionExpired")
+    /// 通话状态变化（接听/拒接/结束），聊天页据此刷新通话卡片。
+    static let ocCallStateChanged = Notification.Name("oc.callStateChanged")
+    /// 消息置顶/取消置顶。
+    static let ocMessagePinned = Notification.Name("oc.messagePinned")
 }
 
 // MARK: - 日志

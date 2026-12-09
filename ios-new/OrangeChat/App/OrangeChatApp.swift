@@ -14,6 +14,7 @@ struct OrangeChatApp: App {
             diskPath: "OrangeChatURLCache"
         )
         UNUserNotificationCenter.current().delegate = LocalNotifier.shared
+        CrashReporter.install()
         Self.configureAppearance()
     }
 
@@ -22,6 +23,7 @@ struct OrangeChatApp: App {
             RootView()
                 .environmentObject(app)
                 .task {
+                    CrashReporter.reportPendingIfNeeded()
                     await app.bootstrap()
                 }
         }

@@ -401,15 +401,18 @@ final class APIClient {
     }
 
     func uploadVideo(url: URL) async throws -> String {
-        let data: Data
-        do {
-            data = try Data(contentsOf: url)
-        } catch {
-            throw APIClientError.upload("读取视频失败")
-        }
+        // 视频动辄几十 MB，必须在后台线程读盘：调用方（ChatView）在主 actor，
+        // 直接 Data(contentsOf:) 会卡住 UI，用户表现为「选完视频就卡死」。
         let ext = url.pathExtension.lowercased()
         let name = ext.isEmpty ? "video.mp4" : "video.\(ext)"
         let mime = ext == "mov" ? "video/quicktime" : "video/mp4"
+        let data = try await Task.detached(priority: .userInitiated) { () throws -> Data in
+            do {
+                return try Data(contentsOf: url, options: .mappedIfSafe)
+            } catch {
+                throw APIClientError.upload("读取视频失败")
+            }
+        }.value
         return try await upload(data: data, fileName: name, mimeType: mime)
     }
 

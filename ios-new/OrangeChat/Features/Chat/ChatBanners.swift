@@ -124,6 +124,48 @@ struct NotificationOffBanner: View {
     }
 }
 
+/// 发送失败提示条：保留原文，一键重新发送，避免弱网时消息彻底丢失。
+struct SendFailedBanner: View {
+    let onRetry: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(OCFont.regular(15))
+                .foregroundColor(OCTheme.danger)
+                .frame(width: 15, height: 15)
+            Spacer().frame(width: 6)
+            Text("消息未发送成功，内容已保留")
+                .font(OCFont.regular(12))
+                .foregroundColor(OCTheme.danger)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: onRetry) {
+                Text("重发")
+                    .font(OCFont.semibold(12))
+                    .foregroundColor(OCTheme.orange)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(OCFont.regular(14))
+                    .foregroundColor(OCTheme.secondaryText)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭提醒")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 7)
+        .background(OCTheme.dangerSoftFill)
+        .contentShape(Rectangle())
+    }
+}
+
 /// 系统通知授权状态：对齐 Android `NotificationAccess.enabled`。
 enum OCPushAuthorization {
     static func isEnabled() async -> Bool {

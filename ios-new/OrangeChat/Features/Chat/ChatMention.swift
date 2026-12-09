@@ -229,11 +229,14 @@ struct ChatMentionPanel: View {
 enum ChatMentionDecorator {
     private static let pattern = "(?<![\\w@])@[^\\s@，。,.!！?？:：;；\"'“”‘’()（）\\[\\]【】<>《》]{1,24}"
 
+    /// 正则编译开销不小，而它会在每条消息的每次重绘里被调用，必须只编译一次。
+    private static let regex = try? NSRegularExpression(pattern: pattern)
+
     /// 把文本中的 @昵称 标成蓝色（自己气泡用 `OCTheme.mentionOnMine`，对方浅色 0x2F6FED / 深色 0x7FB0FF）。
     static func attributed(_ text: String, isMine: Bool) -> AttributedString {
         var output = AttributedString(text)
         guard text.contains("@") else { return output }
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return output }
+        guard let regex else { return output }
         let ns = text as NSString
         let mentionColor = isMine
             ? OCTheme.mentionOnMine
@@ -258,9 +261,12 @@ enum ChatMentionDecorator {
 
 /// 输入框里的 @ 查询片段：`(^|\s)@([^@\s]*)$`，返回 @ 起点（nil 表示未激活）。
 enum ChatMentionQuery {
+    /// 每次按键都会调用，正则只编译一次。
+    private static let regex = try? NSRegularExpression(pattern: "(^|\\s)@([^@\\s]*)$")
+
     static func trailingMentionRange(in text: String) -> Range<String.Index>? {
         guard text.contains("@") else { return nil }
-        guard let regex = try? NSRegularExpression(pattern: "(^|\\s)@([^@\\s]*)$") else { return nil }
+        guard let regex else { return nil }
         let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
         guard let match = regex.firstMatch(in: text, range: full) else { return nil }

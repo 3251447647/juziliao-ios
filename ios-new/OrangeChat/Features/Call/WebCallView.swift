@@ -47,7 +47,14 @@ struct WebCallView: View {
             }
         }
         .statusBarHidden(false)
-        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            // 先申请系统媒体权限，否则 WebView 可能拿到未授权状态，表现为没声音/黑屏。
+            AVCaptureDevice.requestAccess(for: .audio) { _ in }
+            if mode == "video" {
+                AVCaptureDevice.requestAccess(for: .video) { _ in }
+            }
+        }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             if !ended { onEnded?() }
@@ -92,6 +99,8 @@ private struct WebCallContainer: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.allowsAirPlayForMediaPlayback = false
+        // 未开此开关时页面音频会被 WebKit 静音，表现为「连上了但没声音」。
+        config.allowsPictureInPictureMediaPlayback = true
 
         let controller = WKUserContentController()
         controller.add(context.coordinator, name: "ocCall")

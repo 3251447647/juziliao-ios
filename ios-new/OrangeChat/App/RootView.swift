@@ -5,6 +5,7 @@ struct RootView: View {
     @EnvironmentObject private var app: AppState
     @AppStorage("privacyAgreedV1") private var privacyAgreed = false
     @StateObject private var updateCenter = AppUpdateCenter.shared
+    @StateObject private var callCenter = CallCenter.shared
     @State private var privacyDeclined = false
 
     var body: some View {
@@ -60,12 +61,44 @@ struct RootView: View {
         .overlay {
             updateLayer
         }
+        .overlay {
+            callLayer
+        }
         .animation(.easeInOut(duration: 0.2), value: updateCenter.candidate?.versionCode)
         .animation(.easeInOut(duration: 0.2), value: updateCenter.dismissed)
         .task(id: app.me?.id) {
             guard app.me != nil else { return }
             // 登录后首启检查一次；回首页的复查在 HomeView 里按节流触发。
             await updateCenter.checkIfNeeded()
+        }
+        .task(id: app.me?.id) {
+            guard app.me != nil else { return }
+            // 冷启动补拉未接来电：来电事件可能是在 App 未运行时到达的。
+            await callCenter.refreshPending()
+        }
+    }
+
+    /// 通话层：来电全屏提示 + 接听后进入通话页。覆盖在所有页面之上，不依赖聊天页存在。
+    @ViewBuilder
+    private var callLayer: some View {
+        if let incoming = callCenter.incoming {
+            IncomingCallView(
+                call: incoming,
+                onAccept: { Task { await callCenter.accept() } },
+                onReject: { Task { await callCenter.reject() } }
+            )
+            .transition(.opacity)
+            .zIndex(130)
+        }
+        if let active = callCenter.active {
+            WebCallView(
+                sfu: active.sfu ?? SfuJoin(),
+                title: active.isVideo ? "视频通话" : "语音通话",
+                mode: active.isVideo ? "video" : "audio",
+                onEnded: { Task { await callCenter.hangUp() } }
+            )
+            .transition(.opacity)
+            .zIndex(131)
         }
     }
 

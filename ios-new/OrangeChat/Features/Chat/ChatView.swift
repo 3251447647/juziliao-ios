@@ -89,6 +89,8 @@ struct ChatView: View {
     // 顶部横幅：群详情（封禁 / 群主会员到期 / 人数超限）+ 系统通知授权
     @State private var bannerGroup: Group?
     @State private var groupRole = ""
+    /// 本人在群里的禁言截止时间（毫秒），来自群详情的成员信息。
+    @State private var myMutedUntil: Int64 = 0
     @State private var notificationsEnabled = true
     @State private var notifyBannerDismissed = false
 
@@ -128,6 +130,12 @@ struct ChatView: View {
                 )
             }
             groupAlertBanners
+            if lastSentFailed {
+                SendFailedBanner(
+                    onRetry: { sendText() },
+                    onDismiss: { lastSentFailed = false }
+                )
+            }
             if !pinnedMessages.isEmpty {
                 pinnedBar
             }
@@ -467,9 +475,13 @@ struct ChatView: View {
             let detail: GroupDetailResponse = try await APIClient.shared.get(Endpoints.Path.group(groupId))
             bannerGroup = detail.group
             groupRole = detail.roleKey.isEmpty ? (conversation.myRole ?? "") : detail.roleKey
+            myMutedUntil = detail.memberList
+                .first { $0.user.id == meId }?
+                .mutedUntil ?? 0
         } catch {
             bannerGroup = nil
             groupRole = conversation.myRole ?? ""
+            myMutedUntil = 0
         }
     }
 
@@ -818,9 +830,25 @@ struct ChatView: View {
             selectionBar
         } else if let conversation, conversation.isBanned {
             lockedInputBar("群聊已被封禁，暂时无法发送消息", danger: true)
+        } else if let muteHint = groupMuteHint {
+            // 与后端 assertCanSend 一致：被禁言或全员禁言时直接锁输入栏，
+            // 否则用户能打完字才收到 403，体验很差。
+            lockedInputBar(muteHint, danger: true)
         } else {
             inputBar
         }
+    }
+
+    /// 当前不能发言的原因（nil 表示可发）。
+    private var groupMuteHint: String? {
+        guard let conversation, conversation.isGroup else { return nil }
+        if myMutedUntil > 0, myMutedUntil > Int64(Date().timeIntervalSince1970 * 1000) {
+            return "你已被禁言，暂时无法发送消息"
+        }
+        if conversation.isAllMuted || (bannerGroup?.isAllMuted ?? false) {
+            return groupManagerNow ? nil : "全员禁言中，仅群主和管理员可发言"
+        }
+        return nil
     }
 
     /// Android `ChatInputBar(enabled = false)`：白底、行内 16/14、锁图标 15 + 12sp 提示。
@@ -1813,16 +1841,23 @@ struct ChatView: View {
         var firstError: String?
         for item in items {
             do {
-                guard let data = try await item.loadTransferable(type: Data.self),
-                      let image = UIImage(data: data),
-                      let jpeg = ImageTool.jpegData(image) else {
+                guard let data = try await item.loadTransferable(type: Data.self) else {
                     throw APIClientError.upload("图片读取失败")
                 }
+                // 解码 + 缩放 + 压缩是 CPU 密集型操作，多选原图时放在主线程会把聊天页卡死。
+                let prepared = try await Task.detached(priority: .userInitiated) { () throws -> (Data, CGSize) in
+                    guard let image = UIImage(data: data),
+                          let jpeg = ImageTool.jpegData(image) else {
+                        throw APIClientError.upload("图片读取失败")
+                    }
+                    return (jpeg, ImageTool.pixelSize(image))
+                }.value
+                let jpeg = prepared.0
+                let size = prepared.1
                 let url = try await APIClient.shared.uploadImage(
                     data: jpeg,
                     fileName: "chat-\(UUID().uuidString).jpg"
                 )
-                let size = ImageTool.pixelSize(image)
                 var object: [String: Any] = ["url": url]
                 let width = Int(size.width.rounded())
                 let height = Int(size.height.rounded())
@@ -1967,7 +2002,9 @@ struct ChatView: View {
         Task {
             defer { sendingVoice = false }
             do {
-                let data = try Data(contentsOf: result.url)
+                let data = try await Task.detached(priority: .userInitiated) { () throws -> Data in
+                    try Data(contentsOf: result.url)
+                }.value
                 let url = try await APIClient.shared.upload(
                     data: data,
                     fileName: "voice-\(UUID().uuidString).m4a",

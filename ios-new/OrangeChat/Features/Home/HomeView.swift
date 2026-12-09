@@ -614,6 +614,11 @@ struct HomeView: View {
 
     /// 统一入口：先写好目的地快照再打开开关，避免弹回时目的地被置空。
     private func openRoute(_ destination: HomeRoute) {
+        // 历史崩溃集中在这一跳之后（点进会话即卡死），留下跳转现场便于下次定位。
+        if case .chat(let id) = destination {
+            let type = app.conversation(id: id)?.isGroup == true ? "group" : "direct"
+            CrashReporter.mark("tapConversation id=\(id) type=\(type)")
+        }
         route = destination
         routeOpen = true
     }

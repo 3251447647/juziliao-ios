@@ -7,6 +7,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> UIInterfaceOrientationMask {
         OrientationLock.mask
     }
+
+    /// 进入后台说明本次运行是正常收尾：清掉运行标记，
+    /// 避免用户从多任务里划掉 App 被误报成「卡死」崩溃。
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        CrashReporter.markBackgroundSafely()
+    }
 }
 
 /// 屏幕方向闸门：默认整机竖屏，仅全屏视频等场景临时放开横屏。

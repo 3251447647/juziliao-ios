@@ -383,6 +383,8 @@ final class AppState: ObservableObject {
         noticesError = nil
         isOffline = false
         realtimeConnected = false
+        // 通话属于上一个账号的一次性状态：不清会把来电/通话页带到下一个账号。
+        Task { await CallCenter.shared.reset() }
         CacheStore.shared.setNamespace("guest")
     }
 
@@ -773,6 +775,9 @@ final class AppState: ObservableObject {
             restartRealtime()
         }
         await refreshConversations()
+        // 回前台补齐通话状态：挂起期间可能来了新来电，也可能对方已挂断。
+        await CallCenter.shared.refreshActive()
+        await CallCenter.shared.refreshPending()
     }
 
     func restartRealtime() {
@@ -847,9 +852,64 @@ final class AppState: ObservableObject {
             Task { await refreshMe() }
         case "conversation.updated", "group.created":
             Task { await refreshConversations() }
+        case "call.incoming":
+            handleCallIncoming(event)
+        case "call.accepted":
+            // 主叫方得知对方接听：若当前有对应通话则同步状态。
+            if let call = event.decode(CallInfo.self, key: "call") {
+                NotificationCenter.default.post(
+                    name: .ocCallStateChanged,
+                    object: nil,
+                    userInfo: ["callId": call.id, "status": call.status ?? ""]
+                )
+            }
+        case "call.rejected", "call.missed", "call.ended":
+            let callId = event.decode(CallInfo.self, key: "call")?.id ?? 0
+            if callId > 0 {
+                CallCenter.shared.onEnded(callId: callId)
+                NotificationCenter.default.post(
+                    name: .ocCallStateChanged,
+                    object: nil,
+                    userInfo: ["callId": callId, "status": event.type]
+                )
+            }
+        case "group.call.started", "group.meeting.started", "group.call.ended",
+             "group.meeting.ended", "group.member.joined", "group.member.left",
+             "group.member.removed", "group.member.muted", "group.member.updated",
+             "group.updated", "group.ban", "group.unban":
+            // 群成员/群通话变化：刷新会话（群通话横幅与成员数依赖会话数据）。
+            Task { await refreshConversations() }
+        case "message.pinned", "message.unpinned":
+            if let conversationId = event.int("conversationId") {
+                NotificationCenter.default.post(
+                    name: .ocMessagePinned,
+                    object: nil,
+                    userInfo: ["conversationId": conversationId]
+                )
+            }
+        case "message.mention":
+            Task { await refreshConversations() }
+        case "moment.new":
+            Task { await refreshMomentNotifications() }
+        case "user.ban", "group.ban":
+            Task { await refreshMe() }
         default:
             break
         }
+    }
+
+    /// 来电：由 App 级 CallCenter 驱动全屏来电页，不依赖当前停留在哪一页。
+    private func handleCallIncoming(_ event: WSEvent) {
+        guard let call = event.decode(CallInfo.self, key: "call"), call.id > 0 else { return }
+        let caller = event.decode(User.self, key: "fromUser")
+        CallCenter.shared.onIncoming(IncomingCall(
+            id: call.id,
+            conversationId: call.conversationId ?? event.int("conversationId") ?? 0,
+            peerName: caller?.displayName ?? "来电",
+            peerAvatar: caller?.avatar ?? "",
+            isVideo: call.isVideo,
+            sfu: event.decode(SfuJoin.self, key: "sfu")
+        ))
     }
 
     private func handleNewMessage(_ message: Message) {

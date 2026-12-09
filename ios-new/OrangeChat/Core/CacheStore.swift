@@ -37,12 +37,16 @@ final class CacheStore: @unchecked Sendable {
         return try? JSONDecoder().decode(type, from: data)
     }
 
-    /// 写入是同步的：数据量都在几十 KB 级，且必须在后台任务里调用以免卡主线程。
+    /// 异步落盘：会话列表随每条消息到达都会变，同步写盘与编码会拖慢主线程。
     func save<T: Encodable>(_ value: T, key: String) {
         guard let url = fileURL(key) else { return }
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: url, options: .atomic)
+        Self.ioQueue.async {
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            try? data.write(to: url, options: .atomic)
+        }
     }
+
+    private static let ioQueue = DispatchQueue(label: "cn.juziliao.chat.cache.io", qos: .utility)
 
     func remove(key: String) {
         guard let url = fileURL(key) else { return }
