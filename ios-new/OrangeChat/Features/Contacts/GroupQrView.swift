@@ -10,6 +10,8 @@ struct GroupQrView: View {
     @Environment(\.dismiss) private var dismiss
 
     let groupId: Int
+    /// overlay/非导航场景下由外部关闭（@Environment(\.dismiss) 在 overlay 里无效）。
+    var onClose: (() -> Void)? = nil
 
     @State private var detail: GroupDetailResponse?
     @State private var loading = true
@@ -19,14 +21,21 @@ struct GroupQrView: View {
     private var group: Group { detail?.group ?? Group() }
 
     private var qrContent: String {
-        "juziliao://group/\(groupId)"
+        // 带上群号：私密群（不可搜索）非成员扫码时，服务端靠群号放行预览。
+        let no = hasPretty ? group.prettyNumber : (group.groupNo ?? "")
+        let trimmed = no.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty
+            ? "juziliao://group/\(groupId)"
+            : "juziliao://group/\(groupId)?no=\(trimmed)"
     }
 
     private var hasPretty: Bool { group.hasPretty }
 
     var body: some View {
         VStack(spacing: 0) {
-            OCAppTopBar(title: "群二维码", onBack: { dismiss() }) {
+            OCAppTopBar(title: "群二维码", onBack: {
+                if let onClose { onClose() } else { dismiss() }
+            }) {
                 if let cardImage {
                     ShareLink(
                         item: Image(uiImage: cardImage),

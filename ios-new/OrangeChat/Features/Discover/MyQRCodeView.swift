@@ -1,4 +1,7 @@
 import SwiftUI
+import UIKit
+import Photos
+import CoreImage
 
 /// 我的二维码：展示橘子号名片二维码，可保存到相册。
 /// 对齐 Android `MyQrScreen`：白色大卡（圆角 22、内边距 24）、头像 78、昵称 19 Bold、
@@ -146,12 +149,29 @@ struct MyQRCodeView: View {
             return
         }
         saving = true
-        UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-        saving = false
-        saveNotice = "名片已保存到相册"
-        Task {
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
-            if !Task.isCancelled { saveNotice = nil }
+        // 必须走 PHPhotoLibrary 拿真实结果：之前无回调，用户拒相册权限也提示「已保存」。
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                DispatchQueue.main.async {
+                    saving = false
+                    saveNotice = "未获得相册权限，请在系统设置中允许"
+                }
+                return
+            }
+            PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            } completionHandler: { success, _ in
+                DispatchQueue.main.async {
+                    saving = false
+                    saveNotice = success ? "名片已保存到相册" : "保存失败，请稍后重试"
+                    if success {
+                        Task {
+                            try? await Task.sleep(nanoseconds: 1_800_000_000)
+                            if !Task.isCancelled { saveNotice = nil }
+                        }
+                    }
+                }
+            }
         }
     }
 

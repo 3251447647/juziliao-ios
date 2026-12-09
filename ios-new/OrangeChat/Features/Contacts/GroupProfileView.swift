@@ -21,6 +21,7 @@ struct GroupProfileView: View {
     @State private var supportConnecting = false
     @State private var menuOpen = false
     @State private var showShare = false
+    @State private var showQr = false
     @State private var showReport = false
 
     private var meId: Int { app.me?.id ?? 0 }
@@ -73,6 +74,9 @@ struct GroupProfileView: View {
         .overlay {
             if showShare {
                 ShareGroupSheet(groupId: groupId)
+            }
+            if showQr {
+                GroupQrView(groupId: groupId, onClose: { showQr = false })
             }
             if showReport {
                 ReportGroupSheet(groupId: groupId)
@@ -347,6 +351,13 @@ struct GroupProfileView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 9) {
+            Button {
+                showQr = true
+            } label: {
+                bottomButton(title: "群二维码", icon: "qrcode", filled: false)
+            }
+            .buttonStyle(.plain)
+
             Button {
                 showShare = true
             } label: {

@@ -205,6 +205,14 @@ struct GlobalSearchView: View {
                 groupRow(group)
             }
             .buttonStyle(.plain)
+        } else if group.isMember {
+            // 已加入但本地会话尚未加载：进群资料页，不能误进「申请加入」页。
+            NavigationLink {
+                GroupProfileView(groupId: group.id)
+            } label: {
+                groupRow(group)
+            }
+            .buttonStyle(.plain)
         } else {
             NavigationLink {
                 SearchGroupDetailView(group: group)

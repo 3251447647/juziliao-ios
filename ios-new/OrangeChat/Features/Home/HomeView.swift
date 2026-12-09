@@ -168,8 +168,8 @@ struct HomeView: View {
         .sheet(isPresented: $showScanner) {
             ScannerView(
                 onResult: { code in
-                    showScanner = false
-                    handleScan(code)
+                    // 识别失败时留在扫码页继续扫，否则扫到普通二维码就只能重开。
+                    if handleScan(code) { showScanner = false }
                 },
                 onCancel: { showScanner = false }
             )
@@ -706,23 +706,44 @@ struct HomeView: View {
 
     // MARK: 扫码
 
-    private func handleScan(_ code: String) {
+    /// 返回是否识别成功：失败时调用方不关闭扫码页，用户可继续扫。
+    @discardableResult
+    private func handleScan(_ code: String) -> Bool {
         let raw = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty else { return }
+        guard !raw.isEmpty else { return false }
         let lowered = raw.lowercased()
         if let id = Self.matchId(lowered, prefix: "juziliao://user/"), id > 0 {
             open(userId: id)
-            return
+            return true
         }
-        if let id = Self.matchId(lowered, prefix: "juziliao://group/"), id > 0 {
-            openGroup(id)
-            return
+        if lowered.hasPrefix("juziliao://group/") {
+            if let target = Self.matchGroup(lowered) {
+                openGroup(target.id, groupNo: target.no)
+                return true
+            }
         }
         if let number = Self.orangeNumber(in: raw), !number.isEmpty {
             resolveOrangeNumber(number)
-            return
+            return true
         }
         toast("不是有效的橘子聊二维码")
+        return false
+    }
+
+    /// 解析 `juziliao://group/<id>[?no=<群号>]`：群号用于私密群扫码放行。
+    private static func matchGroup(_ text: String) -> (id: Int, no: String)? {
+        let prefix = "juziliao://group/"
+        guard text.hasPrefix(prefix) else { return nil }
+        var rest = String(text.dropFirst(prefix.count))
+        var no = ""
+        if let range = rest.range(of: "?no=") {
+            no = String(rest[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            rest = String(rest[..<range.lowerBound])
+        }
+        guard !rest.isEmpty, rest.allSatisfy({ $0.isNumber }), let id = Int(rest), id > 0 else {
+            return nil
+        }
+        return (id, no)
     }
 
     private static func matchId(_ text: String, prefix: String) -> Int? {
@@ -768,7 +789,7 @@ struct HomeView: View {
     }
 
     /// 群二维码（Android `ScanScreen.resolve`）：已是成员直接进群资料，否则校验后进申请页。
-    private func openGroup(_ groupId: Int) {
+    private func openGroup(_ groupId: Int, groupNo: String = "") {
         guard groupId > 0, !resolvingGroup else { return }
         resolvingGroup = true
         Task {
@@ -783,7 +804,7 @@ struct HomeView: View {
                 }
             }
             do {
-                let preview = try await GroupService.preview(groupId)
+                let preview = try await GroupService.preview(groupId, groupNo: groupNo)
                 guard !preview.banned else {
                     toast("群聊不存在或无法加入")
                     return

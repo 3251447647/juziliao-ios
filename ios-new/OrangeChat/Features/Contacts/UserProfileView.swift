@@ -124,7 +124,7 @@ struct UserProfileView: View {
                     placeholder: "输入备注名",
                     initialValue: remark,
                     confirmText: "保存",
-                    maxLength: 32,
+                    maxLength: 20,
                     onConfirm: { value in
                         showRemarkSheet = false
                         remarkDraft = value
@@ -330,12 +330,16 @@ struct UserProfileView: View {
     }
 
     /// Android `DropdownMenu` 的两项：分享名片（橙）、举报（红，自己时不出现）。
+    /// 服务端只允许分享自己或好友的名片，非好友不展示该入口。
     private var profileMenuItems: [OCTopMenuItem] {
-        var items: [OCTopMenuItem] = [
-            OCTopMenuItem(title: "分享名片", symbol: "square.and.arrow.up", tint: OCTheme.orange) {
-                showShareCard = true
-            }
-        ]
+        var items: [OCTopMenuItem] = []
+        if isSelf || isFriend {
+            items.append(
+                OCTopMenuItem(title: "分享名片", symbol: "square.and.arrow.up", tint: OCTheme.orange) {
+                    showShareCard = true
+                }
+            )
+        }
         if !isSelf {
             items.append(
                 OCTopMenuItem(title: "举报", symbol: "exclamationmark.triangle", tint: OCTheme.danger) {
@@ -908,7 +912,10 @@ struct UserProfileView: View {
                 blocked = value
                 if value {
                     isFriend = false
+                    requestPending = false
                 }
+                // 拉黑会解除好友关系（服务端 users.js 已做），必须同步刷新通讯录好友列表。
+                await app.refreshFriends()
                 await app.refreshConversations()
                 app.showToast(value ? "已加入黑名单" : "已解除黑名单")
             } catch {

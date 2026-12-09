@@ -542,8 +542,12 @@ enum GroupService {
         try await APIClient.shared.get(GroupAPI.group(groupId))
     }
 
-    static func preview(_ groupId: Int) async throws -> GroupPreviewResponse {
-        try await APIClient.shared.get(GroupAPI.preview(groupId))
+    static func preview(_ groupId: Int, groupNo: String = "") async throws -> GroupPreviewResponse {
+        let trimmed = groupNo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return try await APIClient.shared.get(GroupAPI.preview(groupId))
+        }
+        return try await APIClient.shared.get(GroupAPI.preview(groupId), query: ["no": trimmed])
     }
 
     static func create(

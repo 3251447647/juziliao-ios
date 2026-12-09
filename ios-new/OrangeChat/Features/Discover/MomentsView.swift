@@ -71,6 +71,10 @@ struct MomentsView: View {
         .refreshable {
             await loadFirstPage()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .ocMomentsChanged)) { _ in
+            // 停留在朋友圈页时，好友发新动态/点赞/评论也能自动刷新（与 Android 一致）。
+            Task { await loadFirstPage() }
+        }
         .task {
             if moments.isEmpty {
                 await loadFirstPage()
@@ -145,7 +149,7 @@ struct MomentsView: View {
                         isMine: moment.user?.id == app.me?.id,
                         myId: app.me?.id ?? 0,
                         onReply: { _ in commentTarget = moment },
-                        onDeleteComment: { _ in commentTarget = moment },
+                        onDeleteComment: { comment in deleteComment(moment, comment: comment) },
                         onLike: { toggleLike(moment) },
                         onComment: { commentTarget = moment },
                         onDelete: { deleteTarget = moment },
@@ -188,7 +192,8 @@ struct MomentsView: View {
                let normalized = ImageTool.normalized(image, maxDimension: 1600) {
                 do {
                     let url = try await APIClient.shared.uploadImage(normalized)
-                    let _: User = try await APIClient.shared.put(Endpoints.Path.me, body: ["momentCover": url])
+                    // 服务端只注册了 PATCH /me；用 PUT 会 404，封面永远改不掉。
+                    let _: User = try await APIClient.shared.patch(Endpoints.Path.me, body: ["momentCover": url])
                     await app.refreshMe()
                     app.showToast("封面已更新")
                 } catch {
@@ -243,6 +248,24 @@ struct MomentsView: View {
             app.showToast(OCPageError.text(of: error))
         }
         loadingMore = false
+    }
+
+    /// 删除评论：直接调 DELETE /moments/:id/comments/:commentId，成功后从本地移除。
+    /// 之前这里只打开评论面板，按钮写着「删除」却不删。
+    private func deleteComment(_ moment: Moment, comment: MomentComment) {
+        Task {
+            do {
+                let _: EmptyResponse = try await APIClient.shared.delete(
+                    "\(Endpoints.Path.momentComments(moment.id))/\(comment.id)"
+                )
+                if let index = moments.firstIndex(where: { $0.id == moment.id }) {
+                    moments[index].comments.removeAll { $0.id == comment.id }
+                }
+                app.showToast("评论已删除")
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
+        }
     }
 
     private func toggleLike(_ moment: Moment) {

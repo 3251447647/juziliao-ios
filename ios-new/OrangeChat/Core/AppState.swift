@@ -131,16 +131,10 @@ final class AppState: ObservableObject {
     }
 
     /// 进入朋友圈后清红点，并同步把互动消息标记已读。
+    /// 只清本地「有新动态」小点；互动消息未读必须进互动消息页才标已读。
+    /// 之前这里同时把服务端全部通知标已读，用户还没看就把红点清了。
     func clearMomentDot() {
-        guard momentNewCount > 0 || momentNotificationUnread > 0 else { return }
         momentNewCount = 0
-        momentNotificationUnread = 0
-        Task {
-            let _: MomentReadResponse? = try? await api.post(
-                Endpoints.Path.momentNotifications + "/read",
-                body: [String: Any]()
-            )
-        }
     }
 
     func vipName(for level: Int) -> String {
@@ -918,9 +912,15 @@ final class AppState: ObservableObject {
             }
         case "message.mention":
             Task { await refreshConversations() }
-        case "moment.new", "moment.like", "moment.comment", "moment.notification":
+        case "moment.new":
+            // 好友发新动态：直接亮红点（新动态不产生 notification 记录）。
+            momentNewCount = max(momentNewCount, 1)
+            Task { await refreshMomentNotifications() }
+            NotificationCenter.default.post(name: .ocMomentsChanged, object: nil)
+        case "moment.like", "moment.comment", "moment.notification":
             // 点赞/评论也要算未读，否则别人互动后红点要等进「发现」页才更新。
             Task { await refreshMomentNotifications() }
+            NotificationCenter.default.post(name: .ocMomentsChanged, object: nil)
         case "user.ban", "group.ban":
             Task { await refreshMe() }
         default:

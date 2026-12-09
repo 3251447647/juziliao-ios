@@ -4,6 +4,8 @@ import SwiftUI
 struct GroupChatSearchView: View {
     @Environment(\.dismiss) private var dismiss
     let groupId: Int
+    /// 会话 ID：搜索接口按会话 ID 过滤，群 ID 与会话 ID 是两个独立主键。
+    var conversationId: Int = 0
     let title: String
     @State private var results: [MessageSearchHit] = []
     @State private var searched = false
@@ -113,7 +115,7 @@ struct GroupChatSearchView: View {
         do {
             let page: MessageSearchPage = try await APIClient.shared.get(
                 Endpoints.Path.messageSearch,
-                query: ["q": text, "conversationId": "\(groupId)", "limit": "30"]
+                query: ["q": text, "conversationId": "\(conversationId > 0 ? conversationId : groupId)", "limit": "30"]
             )
             results = page.results
             errorText = nil
@@ -440,7 +442,11 @@ struct GroupManageView: View {
                     )
                     .background(
                         NavigationLink(isActive: $searchTarget) {
-                            GroupChatSearchView(groupId: groupId, title: group.displayName)
+                            GroupChatSearchView(
+                                groupId: groupId,
+                                conversationId: conversation?.id ?? 0,
+                                title: group.displayName
+                            )
                         } label: { EmptyView() }
                         .hidden()
                     )
@@ -740,9 +746,13 @@ struct GroupManageView: View {
 
     private func deleteChat() {
         guard let conversation else { return }
-        app.removeConversation(id: conversation.id)
-        app.showToast("聊天记录已删除")
-        dismiss()
+        // 必须同时调 DELETE /conversations/:id，否则刷新会话列表时群聊会重新出现。
+        let id = conversation.id
+        Task {
+            await HomeConversationActions.delete(id)
+            app.showToast("聊天记录已删除")
+            dismiss()
+        }
     }
 
     private func finishExit(message: String) {

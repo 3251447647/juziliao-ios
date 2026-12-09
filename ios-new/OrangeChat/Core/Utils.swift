@@ -353,6 +353,8 @@ extension Notification.Name {
     static let ocMessagePinned = Notification.Name("oc.messagePinned")
     /// 群通话/群会议被结束，需收起正在显示的通话页。
     static let ocGroupSessionEnded = Notification.Name("oc.groupSessionEnded")
+    /// 朋友圈有新动态/新互动，列表页据此刷新。
+    static let ocMomentsChanged = Notification.Name("oc.momentsChanged")
 }
 
 // MARK: - 日志

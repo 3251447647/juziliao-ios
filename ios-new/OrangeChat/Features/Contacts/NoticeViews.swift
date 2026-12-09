@@ -138,20 +138,34 @@ struct GroupNoticesView: View {
                     if !visibleNotices.isEmpty {
                         OCSectionLabel(title: "群聊通知", leading: 6)
                         ForEach(visibleNotices) { notice in
-                            NavigationLink {
-                                GroupProfileView(groupId: notice.refId ?? 0)
-                            } label: {
-                                OCGroupNoticeRow(
-                                    notice: notice,
-                                    groupTitle: groupTitle(for: notice),
-                                    groupAvatar: groupAvatar(for: notice)
-                                )
+                            if isMemberScoped(notice) {
+                                NavigationLink {
+                                    GroupProfileView(groupId: notice.refId ?? 0)
+                                } label: {
+                                    OCGroupNoticeRow(
+                                        notice: notice,
+                                        groupTitle: groupTitle(for: notice),
+                                        groupAvatar: groupAvatar(for: notice)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .simultaneousGesture(TapGesture().onEnded {
+                                    markRead(notice)
+                                })
+                                .disabled((notice.refId ?? 0) <= 0)
+                            } else {
+                                // 被移出群聊 / 申请被拒后已不是群成员，进群资料页会 403。
+                                Button {
+                                    markRead(notice)
+                                } label: {
+                                    OCGroupNoticeRow(
+                                        notice: notice,
+                                        groupTitle: groupTitle(for: notice),
+                                        groupAvatar: groupAvatar(for: notice)
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
-                            .simultaneousGesture(TapGesture().onEnded {
-                                markRead(notice)
-                            })
-                            .disabled((notice.refId ?? 0) <= 0)
                         }
                     }
                     if isEmpty {
@@ -175,6 +189,12 @@ struct GroupNoticesView: View {
         case .pending: return "没有待处理的通知"
         case .handled: return "没有已处理的通知"
         }
+    }
+
+    /// 非成员通知（被移出群聊 / 申请被拒）不能进群成员详情页，否则服务端返回 403。
+    private func isMemberScoped(_ notice: Notice) -> Bool {
+        let action = NoticeRouting.normalizedAction(notice)
+        return action != "member_removed" && action != "join_rejected"
     }
 
     private func groupTitle(for notice: Notice) -> String {
@@ -238,6 +258,8 @@ struct GroupNoticesView: View {
                 invitations.removeAll { $0.id == invitation.id }
                 app.showToast(accept ? "已加入群聊" : "已拒绝邀请")
                 GroupEvents.changed(invitation.group.id)
+                // 服务端把待处理群邀请计入群通知角标，处理后必须重拉，否则红点不消。
+                await app.refreshNoticeBadges()
             } catch {
                 app.showToast(OCPageError.text(of: error))
             }
