@@ -130,7 +130,7 @@ struct GlobalSearchView: View {
             sectionTitle("聊天记录")
             ForEach(messageHits) { hit in
                 NavigationLink {
-                    ConversationEntryView(conversation: conversation(for: hit))
+                    ConversationEntryView(conversation: conversation(for: hit), highlightMessageId: hit.message.id)
                 } label: {
                     messageRow(hit)
                 }

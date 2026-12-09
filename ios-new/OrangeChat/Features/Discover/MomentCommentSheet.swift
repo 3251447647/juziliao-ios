@@ -1,6 +1,13 @@
 import SwiftUI
 
 /// 评论面板：查看全部评论、回复、删除自己的评论 / 自己动态下的评论。
+/// 评论面板入参：带出被回复的评论，避免点「回复」后变成发新评论。
+struct MomentCommentTarget: Identifiable {
+    let moment: Moment
+    let reply: MomentComment?
+    var id: String { "\(moment.id)-\(reply?.id ?? 0)" }
+}
+
 struct MomentCommentSheet: View {
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
@@ -17,10 +24,11 @@ struct MomentCommentSheet: View {
 
     private let maxLength = 500
 
-    init(moment: Moment, onChanged: @escaping (Moment) -> Void) {
+    init(moment: Moment, initialReply: MomentComment? = nil, onChanged: @escaping (Moment) -> Void) {
         self.moment = moment
         self.onChanged = onChanged
         _comments = State(initialValue: moment.comments)
+        _replyTarget = State(initialValue: initialReply)
     }
 
     var body: some View {
@@ -196,9 +204,10 @@ struct MomentCommentSheet: View {
     }
 
     private func clampedText(_ value: String) -> String {
-        guard value.utf16.count > maxLength else { return value }
-        let units = value.utf16.prefix(maxLength)
-        return String(decoding: Array(units), as: UTF16.self)
+        // 服务端按 Unicode 码点计数，用 utf16 会把 emoji 算 2 且可能切断代理对。
+        guard value.unicodeScalars.count > maxLength else { return value }
+        let scalars = value.unicodeScalars.prefix(maxLength)
+        return String(String.UnicodeScalarView(scalars))
     }
 
     private func canDelete(_ comment: MomentComment) -> Bool {

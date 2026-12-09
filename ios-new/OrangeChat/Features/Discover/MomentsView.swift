@@ -16,7 +16,7 @@ struct MomentsView: View {
     @State private var showComposer = false
     @State private var showNotifications = false
     @State private var viewer: ImageViewerRequest?
-    @State private var commentTarget: Moment?
+    @State private var commentTarget: MomentCommentTarget?
     @State private var deleteTarget: Moment?
     @State private var coverPickerItems: [PhotosPickerItem] = []
     @State private var showCoverPicker = false
@@ -100,8 +100,8 @@ struct MomentsView: View {
         .navigationDestination(isPresented: $showNotifications) {
             MomentNotificationsView(moments: $moments, onMomentChanged: apply)
         }
-        .sheet(item: $commentTarget) { moment in
-            MomentCommentSheet(moment: moment) { updated in
+        .sheet(item: $commentTarget) { target in
+            MomentCommentSheet(moment: target.moment, initialReply: target.reply) { updated in
                 apply(updated)
             }
         }
@@ -148,10 +148,12 @@ struct MomentsView: View {
                         moment: moment,
                         isMine: moment.user?.id == app.me?.id,
                         myId: app.me?.id ?? 0,
-                        onReply: { _ in commentTarget = moment },
+                        onReply: { comment in
+                            commentTarget = MomentCommentTarget(moment: moment, reply: comment)
+                        },
                         onDeleteComment: { comment in deleteComment(moment, comment: comment) },
                         onLike: { toggleLike(moment) },
-                        onComment: { commentTarget = moment },
+                        onComment: { commentTarget = MomentCommentTarget(moment: moment, reply: nil) },
                         onDelete: { deleteTarget = moment },
                         onPreview: { index in
                             viewer = ImageViewerRequest(urls: moment.images, initialIndex: index)

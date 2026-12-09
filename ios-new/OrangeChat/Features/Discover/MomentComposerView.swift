@@ -17,10 +17,12 @@ struct MomentComposerView: View {
     @State private var progress = ""
 
     private let maxImages = 9
-    /// 与服务端 moments.js 的 optionalString max: 2000 一致（JS 按 UTF-16 长度计数）。
+    /// 与服务端 moments.js 的 optionalString max: 2000 一致（服务端按 Unicode 码点计数）。
     private let maxLength = 2000
 
-    private var textLength: Int { text.utf16.count }
+    /// 按 Unicode scalar（码点）计数，与 Node `Array.from(str).length` 一致；
+    /// 用 utf16.count 会把 emoji 算 2，导致提前截断。
+    private var textLength: Int { text.unicodeScalars.count }
 
     private var canSubmit: Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -188,9 +190,10 @@ struct MomentComposerView: View {
     }
 
     private func clampedText(_ value: String) -> String {
-        guard value.utf16.count > maxLength else { return value }
-        let units = value.utf16.prefix(maxLength)
-        return String(decoding: Array(units), as: UTF16.self)
+        guard value.unicodeScalars.count > maxLength else { return value }
+        // 按 scalar 截断：不会切断 emoji 的代理对 / 组合序列。
+        let scalars = value.unicodeScalars.prefix(maxLength)
+        return String(String.UnicodeScalarView(scalars))
     }
 
     private func loadPickedImages() {

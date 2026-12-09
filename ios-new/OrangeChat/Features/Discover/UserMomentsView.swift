@@ -16,7 +16,7 @@ struct UserMomentsView: View {
     @State private var hasMore = false
     @State private var errorText: String?
     @State private var viewer: ImageViewerRequest?
-    @State private var commentTarget: Moment?
+    @State private var commentTarget: MomentCommentTarget?
     @State private var deleteTarget: Moment?
 
     private let pageSize = 20
@@ -59,8 +59,8 @@ struct UserMomentsView: View {
                 await loadFirstPage()
             }
         }
-        .sheet(item: $commentTarget) { moment in
-            MomentCommentSheet(moment: moment) { updated in
+        .sheet(item: $commentTarget) { target in
+            MomentCommentSheet(moment: target.moment, initialReply: target.reply) { updated in
                 apply(updated)
             }
         }
@@ -173,10 +173,12 @@ struct UserMomentsView: View {
                         showsAuthorLink: false,
                         myId: app.me?.id ?? 0,
                         compact: true,
-                        onReply: { _ in commentTarget = moment },
-                        onDeleteComment: { _ in commentTarget = moment },
+                        onReply: { comment in
+                            commentTarget = MomentCommentTarget(moment: moment, reply: comment)
+                        },
+                        onDeleteComment: { comment in deleteComment(moment, comment: comment) },
                         onLike: { toggleLike(moment) },
-                        onComment: { commentTarget = moment },
+                        onComment: { commentTarget = MomentCommentTarget(moment: moment, reply: nil) },
                         onDelete: { deleteTarget = moment },
                         onPreview: { index in
                             viewer = ImageViewerRequest(urls: moment.images, initialIndex: index)
@@ -210,6 +212,23 @@ struct UserMomentsView: View {
     private func apply(_ updated: Moment) {
         guard let index = moments.firstIndex(where: { $0.id == updated.id }) else { return }
         moments[index] = updated
+    }
+
+    /// 评论行「删除」：直接调接口，不再只打开面板。
+    private func deleteComment(_ moment: Moment, comment: MomentComment) {
+        Task {
+            do {
+                let _: EmptyResponse = try await APIClient.shared.delete(
+                    "\(Endpoints.Path.momentComments(moment.id))/\(comment.id)"
+                )
+                if let index = moments.firstIndex(where: { $0.id == moment.id }) {
+                    moments[index].comments.removeAll { $0.id == comment.id }
+                }
+                app.showToast("评论已删除")
+            } catch {
+                app.showToast(OCPageError.text(of: error))
+            }
+        }
     }
 
     private func loadFirstPage() async {
@@ -258,8 +277,9 @@ struct UserMomentsView: View {
                 query: ["limit": "\(pageSize)", "before": "\(last.id)"]
             )
             let existing = Set(moments.map { $0.id })
-            moments.append(contentsOf: page.moments.filter { !existing.contains($0.id) })
-            hasMore = page.hasMore && !page.moments.isEmpty
+            let fresh = page.moments.filter { !existing.contains($0.id) }
+            moments.append(contentsOf: fresh)
+            hasMore = page.hasMore && !fresh.isEmpty
         } catch {
             app.showToast(OCPageError.text(of: error))
         }

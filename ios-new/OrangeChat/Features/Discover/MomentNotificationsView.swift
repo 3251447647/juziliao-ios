@@ -221,8 +221,10 @@ struct MomentNotificationsView: View {
                 query: ["limit": "\(pageSize)", "before": "\(last.id)"]
             )
             let existing = Set(items.map { $0.id })
-            items.append(contentsOf: page.notifications.filter { !existing.contains($0.id) })
-            hasMore = page.hasMore && !page.notifications.isEmpty
+            let fresh = page.notifications.filter { !existing.contains($0.id) }
+            items.append(contentsOf: fresh)
+            // 用去重后的新增数判断：若整页都是重复项，不能继续请求。
+            hasMore = page.hasMore && !fresh.isEmpty
         } catch {
             app.showToast(OCPageError.text(of: error))
         }

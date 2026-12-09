@@ -46,9 +46,10 @@ struct UserProfileView: View {
     private var meId: Int { app.me?.id ?? 0 }
     private var isSelf: Bool { userId > 0 && userId == meId }
 
-    /// Android `ProfileCover.onSettings` 只在 groupId 非空时下发；自己是自己时也不显示。
+    /// Android `ProfileCover.onSettings` 只在 groupId 非空时下发；
+    /// 自己也要能进（改自己的群昵称），仅要求群 ID 有效。
     private var memberSettingsGroupId: Int? {
-        guard let groupId, groupId > 0, !isSelf else { return nil }
+        guard let groupId, groupId > 0 else { return nil }
         return groupId
     }
 

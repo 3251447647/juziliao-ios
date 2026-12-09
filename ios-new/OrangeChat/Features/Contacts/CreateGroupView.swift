@@ -127,6 +127,7 @@ struct CreateGroupView: View {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !creating
             && !uploadingAvatar
+            && !overLimit
     }
 
     var body: some View {
@@ -535,7 +536,7 @@ struct CreateGroupView: View {
             OCPrimaryButton(
                 title: "创建群聊",
                 loading: creating,
-                enabled: !creating,
+                enabled: canSubmit,
                 action: submit
             )
         }

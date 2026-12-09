@@ -283,6 +283,10 @@ struct AddFriendView: View {
                             .stroke(OCTheme.separator, lineWidth: 1)
                     )
                     .padding(.top, 12)
+                    .onChange(of: answer) { value in
+                        // 服务端验证答案上限 100 字，本地先截断，避免提交后才报错。
+                        if value.count > 100 { answer = String(value.prefix(100)) }
+                    }
                 HStack(spacing: 10) {
                     Spacer(minLength: 0)
                     OCDialogActionButton(title: "取消") {

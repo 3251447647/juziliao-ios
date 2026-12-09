@@ -114,6 +114,8 @@ struct ChatMessageRow: View {
     var onAvatarTap: (() -> Void)? = nil
     /// 该条消息 @ 了我（含 @全体成员）：气泡用浅蓝底高亮，对齐 Android `mentionOnMine` 语义。
     var mentionsMe: Bool = false
+    /// 搜索定位到本消息时短暂高亮（与 @我 用同一套底色，不改文字颜色）。
+    var highlighted: Bool = false
 
     @State private var suppressTap = false
 
@@ -305,7 +307,7 @@ struct ChatMessageRow: View {
         let looksLikeJSON = decoded.hasPrefix("{") || decoded.hasPrefix("[")
         let shown = decoded.isEmpty ? "[空消息]" : (looksLikeJSON ? "[消息]" : decoded)
         let reply = message.replyTo
-        return ChatBubble(isMine: isMine, mentionHighlight: mentionsMe, content: {
+        return ChatBubble(isMine: isMine, mentionHighlight: mentionsMe || highlighted, content: {
             VStack(alignment: .leading, spacing: 6) {
                 if let reply {
                     replyQuote(reply)

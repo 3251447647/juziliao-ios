@@ -407,10 +407,11 @@ struct GroupNoticeView: View {
         Task {
             do {
                 _ = try await GroupService.update(groupId, body: body)
+                // 先退出编辑再重新拉取：否则 load 会把草稿重新写回，造成状态覆盖顺序耦合。
+                editing = false
                 await load(force: true)
                 GroupEvents.changed(groupId)
                 app.showToast("群公告已更新")
-                editing = false
             } catch {
                 app.showToast(OCPageError.text(of: error))
             }

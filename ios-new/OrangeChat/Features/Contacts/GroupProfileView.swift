@@ -365,7 +365,7 @@ struct GroupProfileView: View {
             }
             .buttonStyle(.plain)
 
-            if isManager {
+            if isOwner {
                 NavigationLink {
                     GroupEditView(groupId: groupId)
                 } label: {

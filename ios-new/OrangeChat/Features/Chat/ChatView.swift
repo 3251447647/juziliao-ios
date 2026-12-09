@@ -31,6 +31,8 @@ struct ChatRow: Identifiable {
 struct ChatView: View {
     let conversationId: Int
     var fallbackTitle: String = ""
+    /// 从搜索/通知进入时要定位的消息 ID；0 表示不定位。
+    var highlightMessageId: Int = 0
 
     @EnvironmentObject private var app: AppState
     @Environment(\.dismiss) private var dismiss
@@ -59,6 +61,8 @@ struct ChatView: View {
     @State private var actionTarget: Message?
     @State private var activeAlert: ChatAlert?
     @State private var selecting = false
+    /// 搜索定位后短暂高亮的消息 ID。
+    @State private var highlightedMessageId = 0
     @State private var selectedIds = Set<Int>()
     @State private var reportReason = ""
 
@@ -840,7 +844,8 @@ struct ChatView: View {
                         )
                         showAvatarProfile = true
                     },
-                    mentionsMe: mentionsMe(message)
+                    mentionsMe: mentionsMe(message),
+                    highlighted: highlightedMessageId == message.id
                 )
             }
         }
@@ -1703,6 +1708,10 @@ struct ChatView: View {
             rebuildRows()
             scrollTarget = rows.last?.id
             reportRead()
+            if highlightMessageId > 0 {
+                // 从搜索结果进入：定位并高亮命中的那条消息。
+                await jumpToMessage(highlightMessageId)
+            }
         } catch let error as APIClientError {
             loadError = error.message
         } catch {
@@ -1813,6 +1822,34 @@ struct ChatView: View {
     private func revealMessage(id: Int) {
         guard messages.contains(where: { $0.id == id }) else { return }
         scrollTarget = "m-\(id)"
+    }
+
+    /// 定位到指定消息：不在当前已加载页时向前翻页（最多 10 页）直到找到。
+    private func jumpToMessage(_ id: Int) async {
+        var hops = 0
+        while !messages.contains(where: { $0.id == id }), hasMore, hops < 10 {
+            hops += 1
+            let before = messages.first?.createdAt
+            guard let before, before > 0 else { break }
+            do {
+                let page = try await app.loadMessages(conversationId: conversationId, before: before)
+                let known = Set(messages.map { $0.id })
+                let older = page.messages.filter { !known.contains($0.id) }
+                guard !older.isEmpty else { hasMore = false; break }
+                messages.insert(contentsOf: older, at: 0)
+                hasMore = page.hasMore
+            } catch {
+                break
+            }
+        }
+        rebuildRows()
+        guard messages.contains(where: { $0.id == id }) else { return }
+        scrollTarget = "m-\(id)"
+        highlightedMessageId = id
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if highlightedMessageId == id { highlightedMessageId = 0 }
+        }
     }
 
     // MARK: 发送文本

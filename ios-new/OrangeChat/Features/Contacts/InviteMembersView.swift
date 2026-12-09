@@ -175,10 +175,14 @@ struct InviteMembersView: View {
                 // 服务端改为「发出邀请」，被邀请人同意后才入群。
                 let sent = result.invited.count
                 let alreadyMember = result.skipped.filter { $0.reason == "already_member" }.count
+                let pending = result.skipped.filter { $0.reason == "pending_invitation" }.count
                 if sent > 0 && alreadyMember > 0 {
                     app.showToast("已向 \(sent) 人发送入群邀请，\(alreadyMember) 人已在群内")
                 } else if sent > 0 {
                     app.showToast("已向 \(sent) 人发送入群邀请")
+                } else if pending > 0 && alreadyMember == 0 {
+                    // 全部都是之前已经邀过、还在等对方同意的，不能报「已发送」。
+                    app.showToast("\(pending) 人已有待处理的邀请，等待对方同意")
                 } else if alreadyMember >= ids.count {
                     app.showToast("所选好友都已在群内，无需重复邀请")
                 } else {

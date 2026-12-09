@@ -82,7 +82,13 @@ final class CallCenter: ObservableObject {
 
     /// 处理 `call.incoming`。
     func onIncoming(_ call: IncomingCall) {
-        guard incoming?.id != call.id, active == nil else { return }
+        guard incoming?.id != call.id else { return }
+        // 正在通话中：主动拒接并提示忙，避免对端白响 60 秒（服务端只挡 ringing 不挡 active）。
+        if active != nil {
+            Task { try? await CallService.reject(callId: call.id) }
+            AppState.shared.showToast("正在通话中，已拒接新来电")
+            return
+        }
         incoming = call
         scheduleAutoDismiss(callId: call.id)
     }
