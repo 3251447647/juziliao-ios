@@ -360,11 +360,9 @@ struct AccountSwitchView: View {
             let snapshot = account.userSnapshot
             _ = SessionStore.shared.save(token: token, user: snapshot)
             CacheStore.shared.setNamespace("user-\(account.userId)")
-            app.conversations = []
-            app.friends = []
-            app.incomingRequests = []
-            app.outgoingRequests = []
-            app.notices = []
+            // 先把 me 与列表清空再 applyUser：applyUser 会用旧 me 补缺失字段，
+            // 不清空会把上一个账号的钱包余额/支付密码标记串到新账号。
+            app.prepareAccountSwitch()
             app.applyUser(snapshot)
             await app.refreshMe()
             app.restartRealtime()

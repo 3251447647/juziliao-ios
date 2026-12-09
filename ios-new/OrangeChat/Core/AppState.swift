@@ -362,6 +362,21 @@ final class AppState: ObservableObject {
         NotificationCenter.default.post(name: .ocSessionExpired, object: nil)
     }
 
+    /// 切换账号前的内存清理：把上一个账号的用户与列表清空。
+    /// 必须在 applyUser 之前调用，否则 applyUser 会用旧 me 补缺失字段（钱包/支付密码串号）。
+    func prepareAccountSwitch() {
+        sessionEpoch += 1
+        me = nil
+        conversations = []
+        friends = []
+        incomingRequests = []
+        outgoingRequests = []
+        notices = []
+        peerReads = [:]
+        latestMessage = nil
+        activeConversationId = 0
+    }
+
     private func clearSession() {
         realtime.stop()
         sessionEpoch += 1

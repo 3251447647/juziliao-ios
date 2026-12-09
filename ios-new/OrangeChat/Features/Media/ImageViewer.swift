@@ -228,7 +228,7 @@ private struct ZoomableImage: View {
             .offset(offset)
             .contentShape(Rectangle())
             .gesture(magnification)
-            .gesture(dragGesture, including: scale > 1.01 ? .all : .none)
+            .gesture(dragGesture(limit: geo.size))
             .onTapGesture(count: 2) {
                 toggleZoom(in: geo.size)
             }
@@ -252,12 +252,17 @@ private struct ZoomableImage: View {
             }
     }
 
-    private var dragGesture: some Gesture {
+    /// 拖动仅在放大时生效，并把位移钳制在「图片比屏幕多出来的部分」内，
+    /// 否则可以把图拖出屏幕，只剩黑底。
+    private func dragGesture(limit size: CGSize) -> some Gesture {
         DragGesture()
             .onChanged { value in
+                guard scale > 1.01 else { return }
+                let maxX = max(0, (size.width * scale - size.width) / 2)
+                let maxY = max(0, (size.height * scale - size.height) / 2)
                 offset = CGSize(
-                    width: baseOffset.width + value.translation.width,
-                    height: baseOffset.height + value.translation.height
+                    width: min(max(baseOffset.width + value.translation.width, -maxX), maxX),
+                    height: min(max(baseOffset.height + value.translation.height, -maxY), maxY)
                 )
             }
             .onEnded { _ in
