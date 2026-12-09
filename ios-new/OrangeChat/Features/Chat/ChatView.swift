@@ -845,7 +845,7 @@ struct ChatView: View {
         if myMutedUntil > 0, myMutedUntil > Int64(Date().timeIntervalSince1970 * 1000) {
             return "你已被禁言，暂时无法发送消息"
         }
-        if conversation.isAllMuted || (bannerGroup?.isAllMuted ?? false) {
+        if bannerGroup?.isAllMuted ?? false {
             return groupManagerNow ? nil : "全员禁言中，仅群主和管理员可发言"
         }
         return nil
