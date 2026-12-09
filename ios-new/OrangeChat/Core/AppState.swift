@@ -953,15 +953,15 @@ final class AppState: ObservableObject {
         guard let conversation = conversations.first(where: { $0.id == conversationId }),
               !conversation.isMuted else { return }
         let last = conversation.lastMessage
-        let body = (last?.previewText ?? "").isEmpty ? "收到一条新消息" : (last?.previewText ?? "")
+        let summary = (last?.previewText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = summary.isEmpty ? "收到一条新消息" : summary
         let title = conversation.isGroup
             ? conversation.displayTitle
-            : (last?.senderName ?? conversation.displayTitle)
+            : (last?.senderName ?? message.senderName)
         LocalNotifier.shared.showMessage(
             conversationId: conversationId,
             title: title,
-            body: body,
-            isGroup: conversation.isGroup
+            body: body
         )
     }
 

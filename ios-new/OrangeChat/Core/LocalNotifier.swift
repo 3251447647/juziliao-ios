@@ -49,16 +49,13 @@ final class LocalNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// 没有远程推送（未接 APNs），本地通知是唯一能提醒用户的手段。
     /// - 免打扰（muted）会话不发；
     /// - 同一会话按 conversationId 作为标识，连续消息只保留最新一条，避免刷屏。
-    func showMessage(conversationId: Int, title: String, body: String, isGroup: Bool) {
+    func showMessage(conversationId: Int, title: String, body: String) {
         let content = UNMutableNotificationContent()
         content.title = title.isEmpty ? "新消息" : title
         content.body = body
         content.sound = .default
         content.userInfo = ["conversationId": conversationId]
         content.threadIdentifier = "conversation-\(conversationId)"
-        var summary = "新消息"
-        if isGroup { summary = body }
-        content.subtitle = isGroup ? summary : ""
         let request = UNNotificationRequest(
             identifier: "message-\(conversationId)",
             content: content,
