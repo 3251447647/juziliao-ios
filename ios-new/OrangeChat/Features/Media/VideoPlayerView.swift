@@ -37,8 +37,15 @@ struct VideoPlayerView: View {
             }
         }
         .statusBarHidden(true)
-        .onAppear(perform: prepare)
-        .onDisappear(perform: teardown)
+        .onAppear {
+            // 全屏看视频允许横屏（工程其它页面都是竖屏）。
+            OrientationLock.set(.allButUpsideDown)
+            prepare()
+        }
+        .onDisappear {
+            OrientationLock.reset()
+            teardown()
+        }
         .toolbar(.hidden, for: .tabBar)
     }
 

@@ -15,6 +15,30 @@ enum AppBuildInfo {
         }
         return Int(raw.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
     }
+
+    /// 服务端下发的版本是否比本机新：先比版本名（1.2.3 逐段），再比构建号。
+    static func isNewer(latest: AppVersionInfo) -> Bool {
+        let remote = latest.versionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let local = versionName
+        if !remote.isEmpty, !local.isEmpty {
+            let order = compare(remote, local)
+            if order != 0 { return order > 0 }
+        }
+        return latest.versionCode > 0 && latest.versionCode > versionCode
+    }
+
+    /// 逐段比较 "4.7.0" 与 "4.6.1"；返回 1 表示 lhs 更新，-1 表示更旧，0 相同。
+    private static func compare(_ lhs: String, _ rhs: String) -> Int {
+        let left = lhs.split(separator: ".").map { Int($0) ?? 0 }
+        let right = rhs.split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(left.count, right.count)
+        for index in 0..<count {
+            let a = index < left.count ? left[index] : 0
+            let b = index < right.count ? right[index] : 0
+            if a != b { return a > b ? 1 : -1 }
+        }
+        return 0
+    }
 }
 
 /// 版本检查的进程内状态，对齐 Android `AppUpdateState`。
@@ -69,8 +93,15 @@ final class AppUpdateCenter: ObservableObject {
             let latest: AppVersionInfo = try await APIClient.shared.get(Endpoints.Path.appVersion)
             lastCheckAt = Date()
             checked = true
-            guard latest.versionCode > 0, latest.versionCode > AppBuildInfo.versionCode else { return }
-            if candidate?.versionCode == latest.versionCode { return }
+            // 不能用 versionCode 与 Android 对比：服务端只有一个 appVersionCode，
+            // iOS 构建号（113）与 Android（~50）量级不同，比大小会永远判为「无需更新」。
+            // 改为按版本名（语义化）比较，相同再回退看构建号。
+            guard AppBuildInfo.isNewer(latest: latest) else { return }
+            if candidate?.versionName == latest.versionName,
+               candidate?.versionCode == latest.versionCode { return }
+            // 发现新版本（含比上次弹过的更新）时重新弹出，否则用户点过「稍后再说」
+            // 后同一进程内再也不会看到更新提醒。
+            dismissed = false
             candidate = latest
         } catch {
             // 网络失败静默，节流窗口过后再试。

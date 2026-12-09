@@ -881,6 +881,18 @@ final class AppState: ObservableObject {
              "group.updated", "group.ban", "group.unban":
             // 群成员/群通话变化：刷新会话（群通话横幅与成员数依赖会话数据）。
             Task { await refreshConversations() }
+            if event.type == "group.call.ended" || event.type == "group.meeting.ended" {
+                // 会话被结束时，已加入成员的网页不会自己关闭（服务端不断房间），
+                // 必须由客户端主动收起，否则会停在「已结束但仍在媒体」的页面。
+                NotificationCenter.default.post(
+                    name: .ocGroupSessionEnded,
+                    object: nil,
+                    userInfo: [
+                        "groupId": event.int("groupId") ?? 0,
+                        "conversationId": event.int("conversationId") ?? 0
+                    ]
+                )
+            }
         case "message.pinned", "message.unpinned":
             if let conversationId = event.int("conversationId") {
                 NotificationCenter.default.post(
@@ -891,7 +903,8 @@ final class AppState: ObservableObject {
             }
         case "message.mention":
             Task { await refreshConversations() }
-        case "moment.new":
+        case "moment.new", "moment.like", "moment.comment", "moment.notification":
+            // 点赞/评论也要算未读，否则别人互动后红点要等进「发现」页才更新。
             Task { await refreshMomentNotifications() }
         case "user.ban", "group.ban":
             Task { await refreshMe() }

@@ -353,6 +353,10 @@ struct AccountSwitchView: View {
         }
         switchingId = account.userId
         Task {
+            // 先收掉上一个账号的来电/通话页：CallCenter 与 me.id 无关，
+            // 不重置会把 A 账号的来电弹到 B 账号上。
+            await CallCenter.shared.reset()
+            app.activeConversationId = 0
             let snapshot = account.userSnapshot
             _ = SessionStore.shared.save(token: token, user: snapshot)
             CacheStore.shared.setNamespace("user-\(account.userId)")

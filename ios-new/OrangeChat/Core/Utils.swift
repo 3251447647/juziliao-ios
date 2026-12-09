@@ -351,6 +351,8 @@ extension Notification.Name {
     static let ocCallStateChanged = Notification.Name("oc.callStateChanged")
     /// 消息置顶/取消置顶。
     static let ocMessagePinned = Notification.Name("oc.messagePinned")
+    /// 群通话/群会议被结束，需收起正在显示的通话页。
+    static let ocGroupSessionEnded = Notification.Name("oc.groupSessionEnded")
 }
 
 // MARK: - 日志

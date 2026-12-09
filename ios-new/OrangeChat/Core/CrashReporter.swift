@@ -38,7 +38,8 @@ enum CrashReporter {
         for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
             signal(sig, ocSignalHandler)
         }
-        markRunStart()
+        // 不能在这里写本轮运行标记：否则 reportPendingIfNeeded() 会把本轮标记
+        // 当成「上次异常结束」，每次冷启动都误报一次。标记由 reportPending 写入。
         startHangWatchdog()
     }
 
@@ -73,7 +74,7 @@ enum CrashReporter {
                 lastHangAt = now
                 record(
                     signal: "HANG",
-                    message: "主线程连续 4 秒无响应（疑似卡死）",
+                    message: "主线程连续 4 秒无响应（看门狗线程栈，非主线程栈）",
                     stack: Thread.callStackSymbols.joined(separator: "\n"),
                     uploadImmediately: true
                 )
@@ -134,7 +135,9 @@ enum CrashReporter {
     }
 
     private static func upload(_ data: Data) {
-        guard let url = URL(string: "/client-crash", relativeTo: Endpoints.apiBase) else { return }
+        // 必须走 Endpoints.apiURL：手拼以 / 开头的相对路径会丢掉 base 里的 /api 前缀，
+        // 结果打到不存在的地址，崩溃数据全部丢失。
+        let url = Endpoints.apiURL("/client-crash")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

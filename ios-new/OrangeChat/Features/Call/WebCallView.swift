@@ -24,11 +24,11 @@ struct WebCallView: View {
             if sfu.enabled, let url = callURL {
                 WebCallContainer(
                     url: url,
-                    onHangup: { finish() },
-                    onDisconnected: { finish() },
+                    onHangup: { finish(hangupByUser: true) },
+                    onDisconnected: { finish(hangupByUser: false) },
                     onError: { message in
                         _ = message
-                        finish()
+                        finish(hangupByUser: false)
                     }
                 )
                 .ignoresSafeArea()
@@ -57,7 +57,6 @@ struct WebCallView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
-            if !ended { onEnded?() }
         }
         .toolbar(.hidden, for: .tabBar)
     }
@@ -74,10 +73,12 @@ struct WebCallView: View {
         return components?.url
     }
 
-    private func finish() {
+    private func finish(hangupByUser: Bool) {
         guard !ended else { return }
         ended = true
-        onEnded?()
+        // 网络断连不算「主动挂断」：群通话/群会议只有主持人主动结束才解散，
+        // 否则任何一个成员网络抖动都会把整场会议误结束。
+        if hangupByUser { onEnded?() }
         dismiss()
     }
 }

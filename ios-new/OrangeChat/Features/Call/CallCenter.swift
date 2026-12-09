@@ -73,7 +73,6 @@ final class CallCenter: ObservableObject {
     /// 已接听的通话，用于挂断与计时展示。
     @Published private(set) var active: IncomingCall?
     @Published private(set) var activeSince: Date?
-    @Published private(set) var lastError: String?
 
     private var autoDismissTask: Task<Void, Never>?
 
@@ -102,22 +101,29 @@ final class CallCenter: ObservableObject {
 
     func accept() async {
         guard let call = incoming else { return }
-        incoming = nil
+        // 先等接听结果再清来电页：失败时保留提醒，避免「来电凭空消失」。
         autoDismissTask?.cancel()
         do {
             let payload = try await CallService.accept(callId: call.id)
+            incoming = nil
+            guard let sfu = payload.sfu, sfu.enabled else {
+                AppState.shared.showToast("通话服务暂不可用")
+                return
+            }
             active = IncomingCall(
                 id: call.id,
                 conversationId: call.conversationId,
                 peerName: call.peerName,
                 peerAvatar: call.peerAvatar,
                 isVideo: call.isVideo,
-                sfu: payload.sfu ?? call.sfu
+                sfu: sfu
             )
             activeSince = Date()
         } catch {
-            lastError = (error as? APIClientError)?.message ?? "接听失败"
-            analytics("接听失败：\(lastError ?? "")")
+            incoming = nil
+            let message = (error as? APIClientError)?.message ?? "接听失败"
+            AppState.shared.showToast(message)
+            analytics("接听失败：\(message)")
         }
     }
 
@@ -168,7 +174,21 @@ final class CallCenter: ObservableObject {
                 // 服务端已无这通电话：本地收起通话页。
                 active = nil
                 activeSince = nil
+                return
             }
+            // 反向：进程被杀后重开，服务端还在通话中而本地没页面，需重建（含新签的 sfu token）。
+            guard active == nil, let live1 = live.first else { return }
+            guard let detail = try? await CallService.detail(callId: live1.id),
+                  let sfu = detail.sfu, sfu.enabled else { return }
+            active = IncomingCall(
+                id: live1.id,
+                conversationId: live1.conversationId ?? 0,
+                peerName: live1.fromUser?.displayName ?? "通话中",
+                peerAvatar: live1.fromUser?.avatar ?? "",
+                isVideo: live1.kind == "video",
+                sfu: sfu
+            )
+            activeSince = Date()
         } catch {
             // 忽略：网络异常时保留本地状态，避免误切断通话。
         }
@@ -185,7 +205,6 @@ final class CallCenter: ObservableObject {
         incoming = nil
         active = nil
         activeSince = nil
-        lastError = nil
     }
 
     /// 服务端响铃超时约 60 秒；这里留一点余量做兜底，避免界面永久停留在来电页。

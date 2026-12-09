@@ -195,6 +195,30 @@ struct ChatView: View {
         .fullScreenCover(item: $fullScreen) { target in
             fullScreenContent(target)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .ocCallStateChanged)) { note in
+            // 主叫通话页由本视图承载（不走 CallCenter），必须自己了断：
+            // 对方拒接/未接/挂断后不关闭，用户会停在「已连接的空房间」里。
+            guard let callId = note.userInfo?["callId"] as? Int, callId > 0 else { return }
+            guard case .call(let payload)? = fullScreen, payload.call.id == callId else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                fullScreen = nil
+            }
+            app.showToast("通话已结束")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .ocGroupSessionEnded)) { note in
+            // 群通话/群会议被（主持人）结束：收到事件的成员主动收起通话页。
+            guard let gid = note.userInfo?["groupId"] as? Int, gid > 0 else { return }
+            switch fullScreen {
+            case .groupCall(let entry)? where entry.groupId == gid:
+                fullScreen = nil
+                app.showToast("群通话已结束")
+            case .groupMeeting(let entry)? where entry.groupId == gid:
+                fullScreen = nil
+                app.showToast("群会议已结束")
+            default:
+                break
+            }
+        }
         .task { await handleAppear() }
         .onChange(of: app.latestMessage?.id) { _ in handleRealtime() }
         .onChange(of: pickedItems) { items in
@@ -780,7 +804,13 @@ struct ChatView: View {
                     isPlayingVoice: audio.playingId == message.id,
                     readLabel: readLabel(for: message),
                     onImageTap: { url in
-                        fullScreen = .image(ChatImageTarget(id: url.absoluteString, url: url))
+                        let all = messages.compactMap { message -> ChatImageTarget? in
+                            guard message.type == "image", !message.isVideo,
+                                  let u = ChatMedia.imageURL(for: message) else { return nil }
+                            return ChatImageTarget(id: u.absoluteString, url: u)
+                        }
+                        let index = all.firstIndex(where: { $0.url == url }) ?? 0
+                        fullScreen = .gallery(all.isEmpty ? [ChatImageTarget(id: url.absoluteString, url: url)] : all, index)
                     },
                     onVideoTap: { url in
                         fullScreen = .video(ChatImageTarget(id: url.absoluteString, url: url))
@@ -1522,7 +1552,11 @@ struct ChatView: View {
             }))
             items.append(("person.3.fill", "群会议", {
                 inputPanel = .none
-                app.showToast("群会议暂未开放")
+                guard groupManagerNow else {
+                    app.showToast("仅群主或管理员可发起群会议")
+                    return
+                }
+                startGroupMeeting(groupId: conversation?.groupId ?? 0)
             }))
         } else if let peerId = conversation?.peerId, peerId > 0 {
             items.append(("phone.fill", "语音通话", {
@@ -2422,6 +2456,11 @@ struct ChatView: View {
         switch target {
         case .image(let item):
             ChatImageViewer(url: item.url)
+        case .gallery(let items, let index):
+            ImageViewer(
+                urls: items.map { $0.url.absoluteString },
+                initialIndex: max(0, min(index, items.count - 1))
+            )
         case .video(let item):
             VideoPlayerView(url: item.url.absoluteString, title: "视频")
         case .camera:
@@ -2465,7 +2504,8 @@ struct ChatView: View {
             WebCallView(
                 sfu: entry.sfu,
                 title: entry.title,
-                mode: "video",
+                // 会议用独立 mode：网页据此提供屏幕共享按钮（1:1 视频通话不提供）。
+                mode: "meeting",
                 onEnded: {
                     let groupId = entry.groupId
                     Task {
@@ -2473,6 +2513,14 @@ struct ChatView: View {
                             try? await CallService.endGroupMeeting(groupId: groupId)
                         }
                     }
+                }
+            )
+        case .meetingStart(let entry):
+            GroupMeetingStartView(
+                groupId: entry.groupId,
+                initialTopic: entry.topic,
+                onStarted: { target in
+                    fullScreen = .groupMeeting(target)
                 }
             )
         }
@@ -2906,30 +2954,8 @@ struct ChatView: View {
     }
 
     private func startGroupMeeting(groupId: Int, topic: String = "") {
-        guard !calling else { return }
-        calling = true
-        Task {
-            defer { calling = false }
-            do {
-                let title = topic.isEmpty ? (conversation?.displayTitle ?? "") : topic
-                let payload = try await CallService.startGroupMeeting(
-                    groupId: groupId,
-                    title: title
-                )
-                guard let sfu = payload.sfu, sfu.enabled else {
-                    app.showToast("会议服务暂不可用")
-                    return
-                }
-                fullScreen = .groupMeeting(GroupMeetingTarget(
-                    id: payload.meeting.id,
-                    groupId: groupId,
-                    sfu: sfu,
-                    title: payload.meeting.title ?? ""
-                ))
-            } catch {
-                app.showToast((error as? APIClientError)?.message ?? "发起群会议失败")
-            }
-        }
+        // 与 Android 一致：先进入「发起群会议」页填主题，再真正开会。
+        fullScreen = .meetingStart(MeetingStartTarget(groupId: groupId, topic: topic))
     }
 
     @ViewBuilder
@@ -3106,22 +3132,35 @@ private enum ChatModal: Identifiable {
 /// 全屏页（图片/视频查看、相机、通话）：同一视图只能挂一个 fullScreenCover，统一路由。
 private enum ChatFullScreenTarget: Identifiable {
     case image(ChatImageTarget)
+    /// 聊天图片查看器：带会话内全部图片，支持左右滑动与缩放手势。
+    case gallery([ChatImageTarget], Int)
     case video(ChatImageTarget)
     case camera
     case call(CallPayload)
     case groupCall(GroupCallTarget)
     case groupMeeting(GroupMeetingTarget)
+    /// 发起群会议（填主题）页。
+    case meetingStart(MeetingStartTarget)
 
     var id: String {
         switch self {
         case .image(let item): return "image-\(item.id)"
+        case .gallery(let items, let index): return "gallery-\(index)-\(items.count)"
         case .video(let item): return "video-\(item.id)"
         case .camera: return "camera"
         case .call(let payload): return "call-\(payload.call.id)"
         case .groupCall(let entry): return "groupcall-\(entry.id)"
         case .groupMeeting(let entry): return "groupmeeting-\(entry.id)"
+        case .meetingStart(let entry): return "meetingstart-\(entry.groupId)"
         }
     }
+}
+
+/// 发起群会议传参。
+struct MeetingStartTarget: Identifiable, Hashable {
+    let groupId: Int
+    var topic: String = ""
+    var id: Int { groupId }
 }
 
 private struct GroupCallTarget: Identifiable {
